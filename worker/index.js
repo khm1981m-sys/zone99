@@ -15,6 +15,15 @@ const RATE_WINDOW_MS = 60_000;
 
 let schemaReady = null;
 
+// The game is also served from GitHub Pages (a different origin), so the
+// public leaderboard API allows cross-origin reads and score submissions.
+const CORS_HEADERS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, Accept',
+  'Access-Control-Max-Age': '86400',
+};
+
 function json(data, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(data), {
     status,
@@ -22,6 +31,7 @@ function json(data, status = 200, extraHeaders = {}) {
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'no-store',
       'X-Content-Type-Options': 'nosniff',
+      ...CORS_HEADERS,
       ...extraHeaders,
     },
   });
@@ -197,6 +207,9 @@ export { computeScore, sanitizeName, clampInt };
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (request.method === 'OPTIONS') {
+      return new Response(null, { status: 204, headers: CORS_HEADERS });
+    }
     try {
       if (url.pathname === '/api/health') {
         return json({ ok: true, service: 'zone99', time: Date.now() });
