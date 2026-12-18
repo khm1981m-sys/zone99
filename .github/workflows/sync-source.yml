@@ -1,0 +1,39 @@
+name: Sync source from preview bundle
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/sync-source.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Download preview bundle
+        run: |
+          curl -fsSL "https://zone99-y3ya3i-preview.freebuff.site/sync/bundle.zip?v=${{ github.run_id }}" -o bundle.zip
+          unzip -o bundle.zip
+          rm bundle.zip
+      - name: Commit synced files
+        run: |
+          git config user.name "Freebuff"
+          git config user.email "noreply@freebuff.com"
+          git add -A
+          git rm -f .github/workflows/sync-source.yml
+          if git diff --cached --quiet; then echo "no changes"; exit 0; fi
+          git commit -m "Sync source from preview bundle"
+          git push
+      - name: Trigger Pages deploy
+        run: gh workflow run deploy-pages.yml --ref main
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
