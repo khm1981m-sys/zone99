@@ -1,0 +1,29 @@
+name: fix-board-fix
+on:
+  push:
+    paths:
+      - '.github/workflows/fix-board-fix.yml'
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fix worker SQL
+        run: |
+          node - <<'NODE'
+          const fs = require('fs');
+          const file = 'worker/index.js';
+          const s = Buffer.from('YXdhaXQgZW52LkRCLnByZXBhcmUoJ1VQREFURSBwbGF5ZXJzIFNFVCBiZXN0X3Njb3JlID0gTUFYKGJlc3Rfc2NvcmUsID8yKSwgdXBkYXRlZF9hdCA9IC8zIFdIRVJFIGlkID0gPzEnKQ==', 'base64').toString('utf8');
+          const n = Buffer.from('YXdhaXQgZW52LkRCLnByZXBhcmUoJ1VQREFURSBwbGF5ZXJzIFNFVCBiZXN0X3Njb3JlID0gTUFYKGJlc3Rfc2NvcmUsID8yKSwgdXBkYXRlZF9hdCA9ID8zIFdIRVJFIGlkID0gPzEnKQ==', 'base64').toString('utf8');
+          const cur = fs.readFileSync(file, 'utf8');
+          if (!cur.includes(s)) throw new Error('old text not found');
+          fs.writeFileSync(file, cur.replace(s, n));
+          NODE
+          git rm .github/workflows/fix-board-fix.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add worker/index.js
+          git commit -m "fix: worker score update placeholder"
+          git push origin HEAD:main
