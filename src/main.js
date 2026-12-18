@@ -17,7 +17,7 @@ import {
   getProfile, saveProfile, sanitizeName, fetchLeaderboard, submitScore, recordMatchResult,
 } from './leaderboard.js';
 import {
-  ensurePlayer, loginAsGuest, syncPlayerName, loginWithGoogle, loadGoogleIdentity, GOOGLE_CLIENT_ID,
+  ensurePlayer, loginAsGuest, syncPlayerName,
   normalizePlayerId, fetchFriends, addFriend, removeFriend,
 } from './social.js';
 
@@ -49,7 +49,7 @@ const IDS = [
   'missionsQuickBtn', 'friendsOverlay', 'friendsCloseBtn', 'friendsMyId', 'friendsCopyIdBtn',
   'friendAddForm', 'friendIdInput', 'friendAddBtn', 'friendsList', 'friendsStatus',
   'accountPanel', 'accountKind', 'accountName', 'playerIdText', 'copyPlayerIdBtn', 'guestLoginBtn',
-  'googleLoginBtn', 'googleBtnWrap', 'friendsBtn',
+  'friendsBtn',
 ];
 const els = {};
 for (const id of IDS) els[id] = document.getElementById(id);
@@ -449,46 +449,6 @@ async function handleGuestLoginClick() {
   } finally {
     els.guestLoginBtn.disabled = false;
   }
-}
-
-async function handleGoogleCredential(response) {
-  if (!response || !response.credential) return;
-  try {
-    state.profile = await loginWithGoogle(response.credential);
-    renderAccount();
-    if (state.overlay === 'friends') refreshFriends();
-    showToast('با حساب گوگل وارد شدی');
-  } catch (err) {
-    const code = err && err.code;
-    if (code === 'google_not_configured') showToast('ورود با گوگل هنوز روی سرور تنظیم نشده است');
-    else if (code === 'invalid_google_token') showToast('توکن گوگل معتبر نبود؛ دوباره تلاش کن');
-    else showToast('ورود با گوگل ناموفق بود؛ دوباره تلاش کن');
-  }
-}
-
-function setupGoogleButton() {
-  if (!GOOGLE_CLIENT_ID) {
-    els.googleLoginBtn.addEventListener('click', () => {
-      showToast('ورود با گوگل هنوز فعال نشده است؛ شناسهٔ برنامهٔ گوگل لازم است.');
-    });
-    return;
-  }
-  els.googleLoginBtn.addEventListener('click', () => showToast('در حال آماده‌سازی ورود با گوگل…'));
-  loadGoogleIdentity().then((google) => {
-    if (!google || !google.accounts || !google.accounts.id || !els.googleBtnWrap) return;
-    google.accounts.id.initialize({
-      client_id: GOOGLE_CLIENT_ID,
-      callback: handleGoogleCredential,
-      ux_mode: 'popup',
-      auto_select: false,
-      cancel_on_tap_outside: true,
-    });
-    els.googleBtnWrap.classList.remove('hidden');
-    els.googleLoginBtn.classList.add('hidden');
-    google.accounts.id.renderButton(els.googleBtnWrap, {
-      type: 'standard', theme: 'filled_black', size: 'medium', text: 'signin_with', shape: 'pill', locale: 'fa',
-    });
-  }).catch(() => { /* keep the fallback button */ });
 }
 
 // ---------------------------------------------------------------------------
@@ -1734,7 +1694,6 @@ async function boot() {
 
   renderMenuBoard();
   refreshLeaderboard(true);
-  setupGoogleButton();
   ensurePlayer().then((p) => { state.profile = p; renderAccount(); }).catch(() => {});
   renderAccount();
 

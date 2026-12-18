@@ -7,10 +7,6 @@ const ENV = (typeof import.meta !== 'undefined' && import.meta && import.meta.en
 
 export const API_BASE = ENV.VITE_API_BASE || 'https://zone99-y3ya3i-preview.freebuff.site';
 
-// OAuth 2.0 Web client ID from Google Cloud Console. Keep the same value in
-// worker/index.js (GOOGLE_CLIENT_ID). Empty = Google sign-in is off.
-export const GOOGLE_CLIENT_ID = ENV.VITE_GOOGLE_CLIENT_ID || '';
-
 export function apiUrl(path) {
   return `${API_BASE}/api/${path}`;
 }

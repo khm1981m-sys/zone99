@@ -1,10 +1,8 @@
 // ---------------------------------------------------------------------------
 // ZONE//99 — player accounts (guest / Google), player IDs and friends
 // ---------------------------------------------------------------------------
-import { apiFetch, GOOGLE_CLIENT_ID } from './api.js';
+import { apiFetch } from './api.js';
 import { getProfile, saveProfile, sanitizeName } from './leaderboard.js';
-
-export { GOOGLE_CLIENT_ID };
 
 export const PLAYER_ID_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
@@ -93,44 +91,6 @@ export async function syncPlayerName(name) {
       body: JSON.stringify({ name: sanitizeName(name, p.name) }),
     }, 4500);
   } catch (err) { /* offline: the name syncs on the next change */ }
-}
-
-/** Exchange a Google ID token (from Google Identity Services) for a player account. */
-export async function loginWithGoogle(credential) {
-  const p = getProfile();
-  const res = await apiFetch('players/google', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify({ credential, name: p.name }),
-  }, 8000);
-  if (!res.ok || !res.data || !res.data.player) {
-    const code = (res.data && res.data.error) || `HTTP ${res.status}`;
-    const err = new Error(code);
-    err.code = code;
-    throw err;
-  }
-  const pl = res.data.player;
-  return saveProfile({
-    playerId: pl.id, authToken: res.data.token, authType: 'google', email: pl.email || '', synced: true,
-  });
-}
-
-let gisPromise = null;
-export function loadGoogleIdentity() {
-  if (typeof window === 'undefined') return Promise.reject(new Error('no_window'));
-  if (window.google && window.google.accounts && window.google.accounts.id) return Promise.resolve(window.google);
-  if (!gisPromise) {
-    gisPromise = new Promise((resolve, reject) => {
-      const s = document.createElement('script');
-      s.src = 'https://accounts.google.com/gsi/client';
-      s.async = true;
-      s.defer = true;
-      s.onload = () => resolve(window.google);
-      s.onerror = () => { gisPromise = null; reject(new Error('google_script_failed')); };
-      document.head.appendChild(s);
-    });
-  }
-  return gisPromise;
 }
 
 export async function fetchFriends() {
