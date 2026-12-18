@@ -1,0 +1,28 @@
+name: Apply live duel patch
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Apply patch
+        run: |
+          cat .github/patch/part*.b64 | tr -d '\n' | base64 -d | gunzip > /tmp/patch.diff
+          git apply --whitespace=nowarn /tmp/patch.diff
+
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git rm -r -q .github/patch .github/workflows/patch-duellive.yml
+          git add -A
+          git commit -m "feat: live simultaneous duel with opponent sync"
+          git push origin HEAD:main
