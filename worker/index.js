@@ -107,6 +107,43 @@ function sanitizeToken(raw) {
   return /^[a-f0-9]{24,96}$/.test(s) ? s : null;
 }
 
+function bytesToHex(bytes) {
+  return Array.from(bytes).map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function hexToBytes(hex) {
+  const out = new Uint8Array(Math.floor(String(hex).length / 2));
+  for (let i = 0; i < out.length; i++) out[i] = parseInt(String(hex).slice(i * 2, i * 2 + 2), 16) || 0;
+  return out;
+}
+
+async function hashPassword(password) {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt, iterations: 100000, hash: 'SHA-256' }, key, 256);
+  return `pbkdf2$${bytesToHex(salt)}$${bytesToHex(new Uint8Array(bits))}`;
+}
+
+async function verifyPassword(password, stored) {
+  const parts = String(stored || '').split('$');
+  if (parts.length !== 3 || parts[0] !== 'pbkdf2') return false;
+  const salt = hexToBytes(parts[1]);
+  const expected = parts[2];
+  if (!salt.length || !expected) return false;
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt, iterations: 100000, hash: 'SHA-256' }, key, 256);
+  const actual = bytesToHex(new Uint8Array(bits));
+  if (actual.length !== expected.length) return false;
+  let diff = 0;
+  for (let i = 0; i < actual.length; i++) diff |= actual.charCodeAt(i) ^ expected.charCodeAt(i);
+  return diff === 0;
+}
+
+function sanitizePassword(raw) {
+  const s = String(raw == null ? '' : raw);
+  return s.length >= 6 && s.length <= 100 ? s : null;
+}
+
 function publicPlayer(row) {
   return {
     id: row.id,
@@ -115,6 +152,7 @@ function publicPlayer(row) {
     email: row.email || '',
     google: !!row.google_sub,
     coins: Number(row.coins) || 0,
+    hasPassword: !!row.password_hash,
     createdAt: Number(row.created_at) || 0,
   };
 }
@@ -124,6 +162,74 @@ function clampCoinCount(raw, max) {
   const n = Number(raw);
   if (!Number.isFinite(n)) return 0;
   return Math.max(0, Math.min(max, Math.round(n)));
+}
+
+async function handleSetPassword(request, env, me) {
+  const parsed = await readJsonBody(request);
+  if (parsed.error) return parsed.error;
+  const password = sanitizePassword(parsed.body.password);
+  if (!password) return json({ error: 'invalid_password', message: 'Password must be 6 to 100 characters' }, 400);
+  if (me.row.password_hash) {
+    const current = String(parsed.body.currentPassword || '');
+    const ok = current ? await verifyPassword(current, me.row.password_hash) : false;
+    if (!ok) return json({ error: 'wrong_password', message: 'Current password is required to change the password' }, 403);
+  }
+  const hash = await hashPassword(password);
+  await env.DB.prepare('UPDATE players SET password_hash = ?2, updated_at = ?3 WHERE id = ?1')
+    .bind(me.row.id, hash, Date.now()).run();
+  return json({ ok: true, hasPassword: true });
+}
+
+const recoverFailures = new Map();
+const RECOVER_MAX_FAILURES = 10;
+const RECOVER_WINDOW_MS = 10 * 60 * 1000;
+
+function recoverBlocked(ipKey) {
+  const rec = recoverFailures.get(ipKey);
+  if (!rec) return false;
+  if (Date.now() > rec.resetAt) { recoverFailures.delete(ipKey); return false; }
+  return rec.count >= RECOVER_MAX_FAILURES;
+}
+
+function recordRecoverFailure(ipKey) {
+  const now = Date.now();
+  const rec = recoverFailures.get(ipKey);
+  if (!rec || now > rec.resetAt) recoverFailures.set(ipKey, { count: 1, resetAt: now + RECOVER_WINDOW_MS });
+  else rec.count += 1;
+  if (recoverFailures.size > 5000) recoverFailures.clear();
+}
+
+async function handleRecoverAccount(request, env) {
+  const parsed = await readJsonBody(request);
+  if (parsed.error) return parsed.error;
+  const id = normalizePlayerId(parsed.body.id);
+  if (!id) return json({ error: 'invalid_player_id', message: 'Player ID looks like Z99-XXXXXX' }, 400);
+  const password = String(parsed.body.password == null ? '' : parsed.body.password);
+  if (!password) return json({ error: 'invalid_password', message: 'password is required' }, 400);
+  const ipKey = await hashIp(request);
+  if (recoverBlocked(ipKey)) {
+    return json({ error: 'too_many_attempts', message: 'Too many wrong attempts. Try again later.' }, 429);
+  }
+  await ensureSchema(env);
+  const row = await env.DB.prepare(`SELECT ${PLAYER_COLS} FROM players WHERE id = ?1`).bind(id).first();
+  if (!row) {
+    recordRecoverFailure(ipKey);
+    return json({ error: 'invalid_credentials', message: 'Player ID or password is wrong' }, 401);
+  }
+  if (!row.password_hash) {
+    return json({ error: 'no_password', message: 'No password is set for this account' }, 400);
+  }
+  const ok = await verifyPassword(password, row.password_hash);
+  if (!ok) {
+    recordRecoverFailure(ipKey);
+    return json({ error: 'invalid_credentials', message: 'Player ID or password is wrong' }, 401);
+  }
+  recoverFailures.delete(ipKey);
+  const token = bytesToHex(crypto.getRandomValues(new Uint8Array(24)));
+  const tokenHash = await sha256Hex(token);
+  await env.DB.prepare('UPDATE players SET token_hash = ?2, updated_at = ?3 WHERE id = ?1')
+    .bind(id, tokenHash, Date.now()).run();
+  return json({ ok: true, player: publicPlayer(row), token });
 }
 
 async function handleCoinsSync(request, env, me) {
@@ -166,7 +272,7 @@ async function handleCoinTransfer(request, env, me) {
   return json({ ok: true, coins: next, amount, to: { id: target.id, name: target.name } });
 }
 
-const PLAYER_COLS = 'id, name, email, google_sub, best_score, created_at, coins';
+const PLAYER_COLS = 'id, name, email, google_sub, best_score, created_at, coins, password_hash';
 const MAX_COIN_AMOUNT = 1000000;
 const MAX_TRANSFER_AMOUNT = 100000;
 
@@ -204,6 +310,7 @@ async function ensureSchema(env) {
       // add the column lazily so old databases keep working.
       try { await env.DB.prepare('ALTER TABLE scores ADD COLUMN player_id TEXT').run(); } catch (err) { /* column already exists */ }
       try { await env.DB.prepare('ALTER TABLE players ADD COLUMN coins INTEGER NOT NULL DEFAULT 0').run(); } catch (err) { /* column already exists */ }
+      try { await env.DB.prepare('ALTER TABLE players ADD COLUMN password_hash TEXT').run(); } catch (err) { /* column already exists */ }
       await env.DB.batch([
       env.DB.prepare(`CREATE TABLE IF NOT EXISTS scores (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -231,6 +338,7 @@ async function ensureSchema(env) {
         email TEXT,
         best_score INTEGER NOT NULL DEFAULT 0,
         coins INTEGER NOT NULL DEFAULT 0,
+        password_hash TEXT,
         created_at INTEGER NOT NULL,
         updated_at INTEGER NOT NULL
       )`),
@@ -553,6 +661,16 @@ export default {
         if (auth.error) return auth.error;
         if (request.method === 'POST') return await handleCoinTransfer(request, env, auth);
         return json({ error: 'method_not_allowed' }, 405, { Allow: 'POST' });
+      }
+      if (url.pathname === '/api/players/password') {
+        const auth = await requirePlayer(request, env);
+        if (auth.error) return auth.error;
+        if (request.method === 'POST') return await handleSetPassword(request, env, auth);
+        return json({ error: 'method_not_allowed' }, 405, { Allow: 'POST' });
+      }
+      if (url.pathname === '/api/players/recover') {
+        if (request.method !== 'POST') return json({ error: 'method_not_allowed' }, 405, { Allow: 'POST' });
+        return await handleRecoverAccount(request, env);
       }
       if (url.pathname === '/api/friends') {
         const auth = await requirePlayer(request, env);

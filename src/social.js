@@ -126,6 +126,49 @@ export async function addFriend(rawId) {
   return res.data.friend;
 }
 
+/** Set or change the password that protects this account. */
+export async function setAccountPassword(password, currentPassword = '') {
+  const p = getProfile();
+  const body = { password };
+  if (currentPassword) body.currentPassword = currentPassword;
+  const res = await apiFetch('players/password', {
+    method: 'POST',
+    headers: authHeaders(p.authToken, { 'Content-Type': 'application/json' }),
+    body: JSON.stringify(body),
+  }, 6000);
+  if (!res.ok || !res.data || !res.data.ok) {
+    const code = (res.data && res.data.error) || `HTTP ${res.status}`;
+    const err = new Error(code);
+    err.code = code;
+    err.status = res.status;
+    throw err;
+  }
+  return true;
+}
+
+/** Sign back in to an account with its player ID and password. Returns the player and a fresh token. */
+export async function recoverAccount(rawId, password) {
+  const id = normalizePlayerId(rawId);
+  if (!id) {
+    const err = new Error('invalid_player_id');
+    err.code = 'invalid_player_id';
+    throw err;
+  }
+  const res = await apiFetch('players/recover', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ id, password: String(password == null ? '' : password) }),
+  }, 6000);
+  if (!res.ok || !res.data || !res.data.player || !res.data.token) {
+    const code = (res.data && res.data.error) || `HTTP ${res.status}`;
+    const err = new Error(code);
+    err.code = code;
+    err.status = res.status;
+    throw err;
+  }
+  return { player: res.data.player, token: res.data.token };
+}
+
 export async function removeFriend(rawId) {
   const friendId = normalizePlayerId(rawId);
   if (!friendId) return false;

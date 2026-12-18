@@ -353,6 +353,26 @@
           <input id="friendIdInput" type="text" dir="ltr" maxlength="12" autocapitalize="characters" spellcheck="false" placeholder="Z99-XXXXXX" aria-label="شناسهٔ دوست">
           <button id="friendAddBtn" class="btn btn-small btn-primary" type="submit">افزودن دوست</button>
         </form>
+        <div class="account-auth">
+          <div class="account-auth-block">
+            <span class="kicker">پسورد اکانت</span>
+            <p class="account-auth-desc">برای اکانتت پسورد بگذار تا اگر بازی یا مرورگر عوض شد، با شناسه و پسورد اکانتت را برگردانی.</p>
+            <form id="accountPasswordForm" class="auth-form" autocomplete="off">
+              <input id="accountPasswordInput" type="password" maxlength="100" autocomplete="new-password" placeholder="پسورد جدید (حداقل ۶ کاراکتر)" aria-label="پسورد جدید">
+              <input id="accountCurrentPasswordInput" type="password" maxlength="100" autocomplete="current-password" placeholder="پسورد فعلی (برای تغییر)" aria-label="پسورد فعلی">
+              <button id="accountPasswordSaveBtn" class="btn btn-small btn-primary" type="submit">ذخیرهٔ پسورد</button>
+            </form>
+          </div>
+          <div class="account-auth-block">
+            <span class="kicker">بازیابی اکانت</span>
+            <p class="account-auth-desc">اگر اکانتت از دست رفت، شناسه و پسوردت را وارد کن تا دوباره وارد حسابت شوی.</p>
+            <form id="accountRecoverForm" class="auth-form" autocomplete="off">
+              <input id="recoverIdInput" type="text" dir="ltr" maxlength="12" autocapitalize="characters" spellcheck="false" placeholder="Z99-XXXXXX" aria-label="شناسهٔ بازیکن">
+              <input id="recoverPasswordInput" type="password" maxlength="100" autocomplete="current-password" placeholder="پسورد" aria-label="پسورد">
+              <button id="recoverBtn" class="btn btn-small btn-primary" type="submit">بازیابی اکانت</button>
+            </form>
+          </div>
+        </div>
         <div id="friendsList" class="friends-list" aria-live="polite"></div>
         <div class="board-foot"><span id="friendsStatus">در حال بارگذاری…</span></div>
       </div>

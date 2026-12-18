@@ -65,6 +65,31 @@ test('coin endpoints require a player token before touching the database', async
   assert.equal((await res.json()).error, 'unauthorized');
 });
 
+test('password and account recovery endpoints validate input before touching the database', async () => {
+  const call = (path, init) => worker.fetch(new Request(`https://zone99.test${path}`, init), {});
+
+  let res = await call('/api/players/password', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: 'secret1' }),
+  });
+  assert.equal(res.status, 401);
+  assert.equal((await res.json()).error, 'unauthorized');
+
+  res = await call('/api/players/recover', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: 'ABC', password: 'secret1' }),
+  });
+  assert.equal(res.status, 400);
+  assert.equal((await res.json()).error, 'invalid_player_id');
+
+  res = await call('/api/players/recover', {
+    method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: 'x',
+  });
+  assert.equal(res.status, 415);
+
+  res = await call('/api/players/recover', { method: 'GET' });
+  assert.equal(res.status, 405);
+  assert.equal(res.headers.get('allow'), 'POST');
+});
+
 test('CORS preflight allows the Authorization header used for accounts and friends', async () => {
   const res = await worker.fetch(new Request('https://zone99.test/api/friends', {
     method: 'OPTIONS',

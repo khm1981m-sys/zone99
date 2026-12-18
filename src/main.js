@@ -20,6 +20,7 @@ import {
 import {
   ensurePlayer, loginAsGuest, syncPlayerName,
   normalizePlayerId, fetchFriends, addFriend, removeFriend,
+  setAccountPassword, recoverAccount,
 } from './social.js';
 
 // ---------------------------------------------------------------------------
@@ -50,6 +51,8 @@ const IDS = [
   'shopOverlay', 'shopCloseBtn', 'shopCoins', 'shopList',
   'missionsQuickBtn', 'friendsOverlay', 'friendsCloseBtn', 'friendsMyId', 'friendsCopyIdBtn',
   'friendAddForm', 'friendIdInput', 'friendAddBtn', 'friendsList', 'friendsStatus',
+  'accountPasswordForm', 'accountPasswordInput', 'accountCurrentPasswordInput', 'accountPasswordSaveBtn',
+  'accountRecoverForm', 'recoverIdInput', 'recoverPasswordInput', 'recoverBtn',
   'accountPanel', 'accountKind', 'accountName', 'playerIdText', 'copyPlayerIdBtn', 'guestLoginBtn',
   'friendsBtn', 'accountCoins', 'shopBtn',
 ];
@@ -1341,6 +1344,77 @@ function setupMenuUI() {
       else showToast('افزودن دوست ناموفق بود؛ دوباره تلاش کن');
     } finally {
       els.friendAddBtn.disabled = false;
+    }
+  });
+  if (els.accountPasswordForm) els.accountPasswordForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const pwd = els.accountPasswordInput.value;
+    const cur = els.accountCurrentPasswordInput.value;
+    if (pwd.length < 6 || pwd.length > 100) {
+      showToast('پسورد باید بین ۶ تا ۱۰۰ کاراکتر باشد');
+      return;
+    }
+    els.accountPasswordSaveBtn.disabled = true;
+    try {
+      state.profile = await ensurePlayer();
+      renderAccount();
+      await setAccountPassword(pwd, cur);
+      els.accountPasswordInput.value = '';
+      els.accountCurrentPasswordInput.value = '';
+      showToast('پسورد اکانت ذخیره شد');
+    } catch (err) {
+      const code = err && err.code;
+      if (code === 'wrong_password') showToast('پسورد فعلی را درست وارد کن');
+      else if (code === 'invalid_password') showToast('پسورد باید بین ۶ تا ۱۰۰ کاراکتر باشد');
+      else if (code === 'unauthorized') showToast('اول با دکمهٔ «ورود مهمان» وارد حساب شو');
+      else showToast('ذخیرهٔ پسورد ناموفق بود؛ دوباره تلاش کن');
+    } finally {
+      els.accountPasswordSaveBtn.disabled = false;
+    }
+  });
+  if (els.accountRecoverForm) els.accountRecoverForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const id = normalizePlayerId(els.recoverIdInput.value);
+    if (!id) {
+      showToast('شناسهٔ بازیکن باید مثل Z99-AB12CD باشد');
+      return;
+    }
+    const pwd = els.recoverPasswordInput.value;
+    if (!pwd) {
+      showToast('پسورد را وارد کن');
+      return;
+    }
+    els.recoverBtn.disabled = true;
+    try {
+      const { player, token } = await recoverAccount(id, pwd);
+      const local = getProfile();
+      const coins = Math.max(Number(local.coins) || 0, Number(player.coins) || 0);
+      state.profile = saveProfile({
+        playerId: player.id,
+        authToken: token,
+        name: player.name || state.profile.name,
+        coins,
+        authType: player.google ? 'google' : 'guest',
+        email: player.email || '',
+        synced: true,
+      });
+      els.playerNameInput.value = state.profile.name;
+      updateNameCount();
+      els.recoverIdInput.value = '';
+      els.recoverPasswordInput.value = '';
+      renderAccount();
+      renderFriends();
+      refreshFriends();
+      showToast(`اکانت بازیابی شد • ${state.profile.name}`);
+    } catch (err) {
+      const code = err && err.code;
+      if (code === 'no_password') showToast('برای این حساب پسوردی ثبت نشده است');
+      else if (code === 'invalid_player_id') showToast('شناسهٔ بازیکن باید مثل Z99-AB12CD باشد');
+      else if (code === 'invalid_credentials') showToast('شناسه یا پسورد اشتباه است');
+      else if (code === 'too_many_attempts') showToast('تلاش زیاد شد؛ چند دقیقه بعد امتحان کن');
+      else showToast('بازیابی اکانت ناموفق بود؛ دوباره تلاش کن');
+    } finally {
+      els.recoverBtn.disabled = false;
     }
   });
   els.friendsList.addEventListener('click', async (e) => {

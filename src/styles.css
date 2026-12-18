@@ -1130,4 +1130,20 @@ body.touch .pickup-key { display: none; }
 @media (max-width: 760px) {
   .friends-me .player-id { font-size: 19px; }
   .friend-add .btn { flex: 1 1 100%; }
+  .auth-form .btn { flex: 1 1 100%; }
 }
+
+.account-auth { display: grid; gap: 10px; margin-bottom: 14px; }
+.account-auth-block { padding: 10px 12px; border-radius: 14px; background: rgba(255, 255, 255, 0.03); border: 1px solid var(--line); }
+.account-auth-desc { margin: 4px 0 8px; font-size: 11px; line-height: 1.8; color: var(--muted); }
+.auth-form { display: flex; gap: 8px; flex-wrap: wrap; }
+.auth-form input {
+  flex: 1 1 140px; min-width: 0; padding: 9px 11px; border-radius: 11px;
+  background: rgba(255, 255, 255, 0.045); border: 1px solid var(--line); color: var(--text);
+  font-family: var(--font-fa); font-size: 12.5px; outline: none;
+}
+.auth-form input::placeholder { color: var(--faint); }
+.auth-form input#recoverIdInput { text-align: center; text-transform: uppercase; font-family: var(--font-en); letter-spacing: 0.06em; }
+.auth-form input:focus { border-color: rgba(216, 255, 62, 0.55); background: rgba(255, 255, 255, 0.065); }
+.auth-form .btn { flex: none; }
+
