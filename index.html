@@ -1,0 +1,428 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#07100e">
+  <meta name="description" content="زون ۹۹ — بتل رویال تاکتیکی مرورگری با ۳۶ مبارز، زون متحرک، غنیمت، کمک‌هوایی و لیدربورد جهانی.">
+  <title>زون ۹۹ | بتل رویال تاکتیکی</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="preload" href="/fonts/vazirmatn-arabic-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/barlow-condensed-latin-800-normal.woff2" as="font" type="font/woff2" crossorigin>
+</head>
+<body data-screen="menu">
+  <div id="app">
+
+    <!-- ================================================================== -->
+    <!-- MENU                                                               -->
+    <!-- ================================================================== -->
+    <section id="menuScreen" class="screen menu-screen" aria-label="منوی اصلی">
+      <canvas id="menuCanvas" class="menu-bg" aria-hidden="true"></canvas>
+      <div class="menu-shade" aria-hidden="true"></div>
+      <div class="menu-grain" aria-hidden="true"></div>
+
+      <header class="menu-nav">
+        <a class="brand" href="#" id="brandLink" aria-label="زون ۹۹ — صفحهٔ اصلی">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 32 32" fill="none"><path d="M16 2.5 28.5 9.3v13.4L16 29.5 3.5 22.7V9.3z" stroke="currentColor" stroke-width="1.6"/><path d="M17.6 6.5 9.8 17.4h5.1L13.4 25.5l8.6-11.8h-5.3z" fill="currentColor" stroke="none"/></svg>
+          </span>
+          <span class="brand-word" dir="ltr"><span>ZONE</span><span class="slash">//</span><span class="num">99</span></span>
+          <span class="brand-fa">بتل رویال</span>
+        </a>
+
+        <nav class="menu-links" aria-label="ناوبری اصلی">
+          <button class="nav-link active" data-nav="play" type="button">میدان نبرد</button>
+          <button class="nav-link" data-nav="leaderboard" type="button">لیدربورد</button>
+          <button class="nav-link" data-nav="missions" type="button">ماموریت‌های روزانه</button>
+          <button class="nav-link" data-nav="guide" type="button">راهنمای عملیات</button>
+        </nav>
+
+        <div class="nav-actions">
+          <span class="season-pill"><i class="live-dot"></i> فصل ۰۱ <span class="sep">•</span> زنده</span>
+          <button class="icon-btn" id="menuSoundBtn" type="button" aria-label="روشن یا خاموش کردن صدا" title="صدا"></button>
+          <button class="icon-btn" id="menuFullBtn" type="button" aria-label="تمام‌صفحه" title="تمام‌صفحه">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <main class="menu-main">
+        <div class="hero">
+          <div class="eyebrow"><span class="eyebrow-line"></span> بتل رویال تاکتیکی <span class="dot">•</span> جزیرهٔ خاکستر</div>
+          <h1 class="hero-title">
+            <span class="line">زنده بمان.</span>
+            <span class="line accent">آخرین نفر باش.</span>
+          </h1>
+          <p class="hero-desc">۳۶ مبارز، یک جزیره، یک برنده. فرود بیا، غنیمت جمع کن، در دل زون بجنگ و نامت را بالای لیدربورد حک کن.</p>
+
+          <div class="hero-stats" aria-label="آمار میدان">
+            <div class="hero-stat"><strong>۳۶</strong><span>مبارز</span></div>
+            <div class="hero-stat"><strong>۸</strong><span>منطقه</span></div>
+            <div class="hero-stat"><strong>۱۰</strong><span>اسلحه</span></div>
+            <div class="hero-stat"><strong class="amber">۴</strong><span>حالت بازی</span></div>
+          </div>
+
+          <div class="deploy-box">
+            <div class="mode-picker" id="modePicker" role="radiogroup" aria-label="حالت بازی"></div>
+            <p class="mode-desc" id="modeDesc"></p>
+            <label class="name-field" for="playerNameInput">
+              <span class="field-label">نام مبارز</span>
+              <input id="playerNameInput" type="text" maxlength="20" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="نامت را وارد کن">
+              <span class="field-count"><span id="nameCount">۰</span>/۲۰</span>
+            </label>
+            <div class="cta-row">
+              <button id="playBtn" class="btn btn-primary btn-xl" type="button">
+                <span>ورود به میدان</span>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6"/></svg>
+              </button>
+              <button id="menuLeaderboardBtn" class="btn btn-ghost btn-xl" type="button">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4zM7 6H4v2a3 3 0 0 0 3 3M17 6h3v2a3 3 0 0 1-3 3"/></svg>
+                <span>لیدربورد</span>
+              </button>
+            </div>
+            <p class="deploy-note"><span class="pulse-dot"></span> سرورهای فصل ۰۱ آنلاین <span class="sep">•</span> رکوردها به‌صورت جهانی ثبت می‌شوند</p>
+            <button id="missionsQuickBtn" class="missions-quick" type="button">
+              <span class="mq-title">ماموریت‌های روزانه</span>
+              <span class="mq-sub">۳ ماموریت امروز • جایزه: بستهٔ تدارکات</span>
+              <span class="mq-arrow" aria-hidden="true">←</span>
+            </button>
+          </div>
+        </div>
+
+        <aside class="menu-side" aria-label="اطلاعات فصل">
+          <section class="panel champions-panel">
+            <div class="panel-head">
+              <div>
+                <span class="kicker">لیدربورد جهانی</span>
+                <h2>قهرمانان میدان</h2>
+              </div>
+              <button id="sideBoardBtn" class="text-btn" type="button">همه <span aria-hidden="true">←</span></button>
+            </div>
+            <div id="menuBoardList" class="menu-board" aria-live="polite"></div>
+            <div class="panel-foot">
+              <span id="boardStatus"><i class="live-dot"></i> در حال اتصال…</span>
+              <span id="boardTotal"></span>
+            </div>
+          </section>
+
+          <section class="panel missions-panel" aria-label="ماموریت‌های روزانه">
+            <div class="panel-head">
+              <div>
+                <span class="kicker">ماموریت‌های روزانه</span>
+                <h2>امروز چه خبر؟</h2>
+              </div>
+              <span class="mission-crates" id="missionCrates" title="بستهٔ تدارکات">بسته: ۰</span>
+            </div>
+            <div id="missionsList" class="missions-list"></div>
+            <div class="panel-foot"><span><i class="live-dot"></i> هر روز نیمه‌شب ماموریت‌ها تازه می‌شوند</span></div>
+          </section>
+
+          <section class="panel intel-panel">
+            <div class="intel-row"><span class="kicker">مأموریت امشب</span><span class="intel-code" dir="ltr">OP // ASH-99</span></div>
+            <p>از فرود تا فاتحی: حالت دلخواهت را انتخاب کن، ماموریت روزانه بگیر و جایزه‌اش را با بستهٔ تدارکات در نبرد بعدی خرج کن.</p>
+            <div class="intel-tags"><span>زون متحرک</span><span>کمک‌هوایی</span><span>۱۰ اسلحه</span><span>۴ حالت بازی</span></div>
+          </section>
+        </aside>
+      </main>
+
+      <footer class="menu-footer">
+        <div class="quick-keys" aria-label="کلیدهای میانبر">
+          <span class="key-hint"><kbd>WASD</kbd><span>حرکت</span></span>
+          <span class="key-hint"><kbd>ماوس</kbd><span>نشانه‌گیری</span></span>
+          <span class="key-hint"><kbd>کلیک</kbd><span>شلیک</span></span>
+          <span class="key-hint"><kbd>Shift</kbd><span>دویدن</span></span>
+          <span class="key-hint"><kbd>E</kbd><span>برداشتن</span></span>
+        </div>
+        <div class="menu-meta">نسخهٔ ۱٫۰ <span class="sep">•</span> ساخته‌شده برای شب‌های بی‌خوابی</div>
+      </footer>
+
+      <div class="menu-deco" aria-hidden="true"><span>SEASON 01</span><i></i><span>ASH ISLAND</span></div>
+    </section>
+
+    <!-- ================================================================== -->
+    <!-- GAME                                                               -->
+    <!-- ================================================================== -->
+    <section id="gameScreen" class="screen game-screen hidden" aria-label="میدان نبرد">
+      <canvas id="gameCanvas" class="game-canvas"></canvas>
+      <div class="vignette vignette-soft" aria-hidden="true"></div>
+      <div id="hurtVignette" class="vignette vignette-hurt" aria-hidden="true"></div>
+      <div id="zoneVignette" class="vignette vignette-zone" aria-hidden="true"></div>
+
+      <div id="hud" class="hud dropping">
+        <div class="hud-top">
+          <div class="minimap-wrap hud-panel">
+            <canvas id="minimapCanvas" width="480" height="480" aria-label="نقشهٔ کوچک"></canvas>
+            <span class="minimap-tag">نقشهٔ زنده</span>
+            <button id="mapBtn" class="minimap-expand" type="button" aria-label="باز کردن نقشهٔ بزرگ" title="نقشه (M)">M</button>
+          </div>
+
+          <div class="zone-card hud-panel" id="zoneCard">
+            <div class="zone-top"><span id="zonePhaseLabel">فاز ۱ از ۶</span><span class="zone-state" id="zoneStateLabel">زون در انتظار</span></div>
+            <div class="zone-timer-row">
+              <div class="zone-timer" id="zoneTimer">۰۰:۳۲</div>
+              <div class="zone-bar"><i id="zoneBarFill"></i></div>
+            </div>
+            <div class="zone-sub" id="zoneSub">به منطقهٔ امن بعدی برس</div>
+          </div>
+
+          <div class="hud-stats">
+            <div class="stat-chip hud-panel"><span class="stat-label">بازمانده</span><span class="stat-value" id="aliveCount">۳۶</span></div>
+            <div class="stat-chip hud-panel accent"><span class="stat-label">حذف</span><span class="stat-value" id="killCount">۰</span></div>
+          </div>
+        </div>
+
+        <div id="killFeed" class="kill-feed" aria-live="polite"></div>
+
+        <div id="banner" class="banner" aria-live="polite">
+          <span class="banner-kicker" id="bannerKicker"></span>
+          <strong id="bannerText"></strong>
+          <span class="banner-sub" id="bannerSub"></span>
+        </div>
+
+        <div id="dropBanner" class="drop-banner">
+          <span>فرود تاکتیکی</span>
+          <strong>آمادهٔ نبرد شو</strong>
+          <small>در حال فرود در جزیرهٔ خاکستر…</small>
+        </div>
+
+        <div class="hud-bottom">
+          <div class="vitals hud-panel" id="vitalsPanel">
+            <div class="vital-row">
+              <div class="vital hp">
+                <span class="vital-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 21s-7.5-4.6-9.6-9.2C.8 8.2 3 4.5 6.7 4.5c2 0 3.7 1.1 5.3 3 1.6-1.9 3.3-3 5.3-3 3.7 0 5.9 3.7 4.3 7.3C19.5 16.4 12 21 12 21z"/></svg></span>
+                <div class="vital-info"><span class="vital-label">سلامتی</span><span class="vital-value" id="hpValue">۱۰۰</span></div>
+              </div>
+              <div class="vital armor">
+                <span class="vital-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.5 20 6v6.2c0 4.6-3.2 7.8-8 9.3-4.8-1.5-8-4.7-8-9.3V6l8-3.5zm0 3.2L7 7.6v4.6c0 3 2 5.2 5 6.4 3-1.2 5-3.4 5-6.4V7.6l-5-1.9z"/></svg></span>
+                <div class="vital-info"><span class="vital-label">زره</span><span class="vital-value" id="armorValue">۰</span></div>
+              </div>
+            </div>
+            <div class="bar hp-bar"><i id="hpBarFill"></i></div>
+            <div class="bar armor-bar"><i id="armorBarFill"></i></div>
+            <div class="consumables">
+              <button class="cons-btn med" id="healBtn" type="button"><span class="cons-key">H</span><span class="cons-name">کیف درمان</span><span class="cons-count" id="medCount">۲</span></button>
+              <button class="cons-btn plate" id="plateBtn" type="button"><span class="cons-key">G</span><span class="cons-name">صفحهٔ زره</span><span class="cons-count" id="plateCount">۱</span></button>
+            </div>
+          </div>
+
+          <div class="weapon-panel hud-panel" id="weaponPanel">
+            <div class="weapon-main">
+              <div class="weapon-icon" id="weaponIcon" aria-hidden="true"></div>
+              <div class="weapon-info">
+                <div class="weapon-name-row"><span id="weaponName">کبرا</span><span class="rarity-tag" id="weaponRarity">معمولی</span></div>
+                <div class="weapon-sub" id="weaponType">کلت کمری</div>
+              </div>
+              <div class="ammo-box"><span class="ammo-mag" id="ammoMag">۱۴</span><span class="ammo-sep">/</span><span class="ammo-reserve" id="ammoReserve">۷۲</span></div>
+            </div>
+            <div class="reload-track"><i id="reloadFill"></i></div>
+            <div class="weapon-slots" id="weaponSlots"></div>
+          </div>
+        </div>
+
+        <div id="pickupPrompt" class="pickup-prompt">
+          <span class="pickup-key" id="pickupKey">E</span>
+          <span class="pickup-text"><strong id="pickupLabel"></strong><small id="pickupSub"></small></span>
+          <span class="pickup-action" id="pickupAction">برداشتن</span>
+        </div>
+
+        <div id="notice" class="notice" role="status"></div>
+
+        <div id="reloadHint" class="reload-hint"><span id="reloadHintText">در حال پر کردن خشاب…</span><i><b id="reloadHintFill"></b></i></div>
+
+        <div class="crosshair" id="crosshair" aria-hidden="true">
+          <span class="ch ch-t"></span><span class="ch ch-b"></span><span class="ch ch-l"></span><span class="ch ch-r"></span><span class="ch-dot"></span>
+          <span class="hitmarker" id="hitmarker"><i></i><i></i><i></i><i></i></span>
+        </div>
+
+        <div id="zoneWarning" class="zone-warning"><span class="zw-icon">!</span><span>خارج از منطقهٔ امن! به سمت زون بدو</span></div>
+
+        <div id="healProgress" class="action-progress"><span id="actionLabel">در حال درمان…</span><i><b id="actionFill"></b></i></div>
+      </div>
+
+      <!-- Touch controls (shown on coarse pointers only) -->
+      <div id="touchControls" class="touch-controls" aria-hidden="true">
+        <div class="joy joy-move" id="joyMove"><div class="joy-ring"></div><div class="joy-knob" id="joyMoveKnob"></div><span class="joy-label">حرکت</span></div>
+        <div class="joy joy-aim" id="joyAim"><div class="joy-ring"></div><div class="joy-knob" id="joyAimKnob"></div><span class="joy-label">نشانه</span></div>
+        <button class="tbtn tbtn-fire" id="touchFire" type="button"><span>شلیک</span></button>
+        <button class="tbtn tbtn-ads" id="touchAds" type="button">دقت</button>
+        <button class="tbtn tbtn-med" id="touchHeal" type="button"><span>درمان</span><b id="touchMedCount">۲</b></button>
+        <button class="tbtn tbtn-plate" id="touchPlate" type="button"><span>زره</span><b id="touchPlateCount">۱</b></button>
+        <button class="tbtn tbtn-pickup" id="touchPickup" type="button">برداشتن</button>
+        <button class="tbtn tbtn-reload" id="touchReload" type="button">خشاب</button>
+        <button class="tbtn tbtn-switch" id="touchSwitch" type="button">تعویض</button>
+      </div>
+
+      <div class="game-quick">
+        <button id="gameSoundBtn" class="icon-btn glass" type="button" aria-label="روشن یا خاموش کردن صدا" title="صدا"></button>
+        <button id="pauseBtn" class="icon-btn glass" type="button" aria-label="توقف بازی" title="توقف (Esc)">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1.2"/><rect x="14" y="5" width="4" height="14" rx="1.2"/></svg>
+        </button>
+      </div>
+    </section>
+
+    <!-- ================================================================== -->
+    <!-- OVERLAYS                                                           -->
+    <!-- ================================================================== -->
+    <div id="pauseOverlay" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="pauseTitle">
+      <div class="overlay-card pause-card">
+        <div class="overlay-head">
+          <div><span class="kicker">عملیات متوقف شد</span><h2 id="pauseTitle">نفس بگیر، سرباز.</h2></div>
+          <button class="overlay-close" id="pauseCloseBtn" type="button" aria-label="بستن">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+          </button>
+        </div>
+        <p class="overlay-desc">زون منتظر توست. هر وقت آماده بودی ادامه بده.</p>
+        <div class="pause-stats">
+          <div><span>بازمانده</span><strong id="pauseAlive">۳۶</strong></div>
+          <div><span>حذف‌ها</span><strong id="pauseKills">۰</strong></div>
+          <div><span>زمان نبرد</span><strong id="pauseTime">۰۰:۰۰</strong></div>
+        </div>
+        <div class="pause-actions">
+          <button id="resumeBtn" class="btn btn-primary" type="button">ادامهٔ نبرد</button>
+          <button id="restartBtn" class="btn btn-ghost" type="button">شروع دوباره</button>
+          <button id="exitToMenuBtn" class="btn btn-ghost" type="button">بازگشت به منو</button>
+        </div>
+        <div class="pause-keys">
+          <span><kbd>WASD</kbd> حرکت</span><span><kbd>کلیک</kbd> شلیک</span><span><kbd>کلیک راست</kbd> نشانه‌روی دقیق</span><span><kbd>R</kbd> خشاب</span><span><kbd>E</kbd> برداشتن</span><span><kbd>H</kbd> درمان</span><span><kbd>G</kbd> زره</span><span><kbd>Tab</kbd> لیدربورد</span><span><kbd>M</kbd> نقشه</span>
+        </div>
+      </div>
+    </div>
+
+    <div id="leaderboardOverlay" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="boardTitle">
+      <div class="overlay-card board-card">
+        <div class="overlay-head">
+          <div><span class="kicker">فصل ۰۱ • جزیرهٔ خاکستر</span><h2 id="boardTitle">لیدربورد جهانی</h2></div>
+          <button class="overlay-close" id="boardCloseBtn" type="button" aria-label="بستن">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+          </button>
+        </div>
+        <p class="overlay-desc">هر برد، هر حذف و هر ثانیهٔ زنده ماندن امتیاز دارد. خودت را بالای جدول نگه دار.</p>
+        <div class="board-table-head"><span>رتبه</span><span>مبارز</span><span>حذف</span><span>نتیجه</span><span>امتیاز</span></div>
+        <div id="boardFullList" class="board-full" aria-live="polite"></div>
+        <div class="board-foot">
+          <span id="boardOverlayStatus">در حال بارگذاری…</span>
+          <button id="boardRefreshBtn" class="btn btn-small btn-ghost" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6M20 4v7h-7"/></svg>
+            به‌روزرسانی
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div id="mapOverlay" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="mapTitle">
+      <div class="overlay-card map-card">
+        <div class="overlay-head">
+          <div><span class="kicker">اطلاعات میدان</span><h2 id="mapTitle">نقشهٔ عملیات</h2></div>
+          <button class="overlay-close" id="mapCloseBtn" type="button" aria-label="بستن">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+          </button>
+        </div>
+        <div class="map-layout">
+          <div class="map-canvas-wrap"><canvas id="tacticalCanvas" width="900" height="900" aria-label="نقشهٔ بزرگ جزیره"></canvas></div>
+          <div class="map-legend">
+            <div class="legend-item"><i class="lg lg-player"></i><span>موقعیت تو</span></div>
+            <div class="legend-item"><i class="lg lg-zone"></i><span>منطقهٔ امن فعلی</span></div>
+            <div class="legend-item"><i class="lg lg-next"></i><span>منطقهٔ امن بعدی</span></div>
+            <div class="legend-item"><i class="lg lg-air"></i><span>صندوق کمک‌هوایی</span></div>
+            <div class="legend-item"><i class="lg lg-ping"></i><span>صدای شلیک نزدیک</span></div>
+            <div class="map-tip">نقشه هنگام باز بودن، بازی را متوقف می‌کند. با <kbd>M</kbd> یا <kbd>Esc</kbd> ببند.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="missionsOverlay" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="missionsTitle">
+      <div class="overlay-card missions-card">
+        <div class="overlay-head">
+          <div><span class="kicker">هر روز سه ماموریت تازه</span><h2 id="missionsTitle">ماموریت‌های روزانه</h2></div>
+          <button class="overlay-close" id="missionsCloseBtn" type="button" aria-label="بستن">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+          </button>
+        </div>
+        <p class="overlay-desc">در نبردها بازی کن تا ماموریت‌ها کامل شوند. جایزهٔ هر ماموریت یک بستهٔ تدارکات است که در شروع نبرد بعدی، یک کیف درمان و یک صفحهٔ زره اضافه به تو می‌دهد.</p>
+        <div class="missions-overlay-top"><span class="mission-crates" id="missionCratesOverlay">بستهٔ تدارکات: ۰</span><span class="missions-reset">نیمه‌شب به وقت محلی تازه می‌شود</span></div>
+        <div id="missionsOverlayList" class="missions-list"></div>
+      </div>
+    </div>
+
+    <div id="guideOverlay" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="guideTitle">
+      <div class="overlay-card guide-card">
+        <div class="overlay-head">
+          <div><span class="kicker">آموزش سریع</span><h2 id="guideTitle">راهنمای عملیات</h2></div>
+          <button class="overlay-close" id="guideCloseBtn" type="button" aria-label="بستن">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+          </button>
+        </div>
+        <div class="guide-grid">
+          <section class="guide-block">
+            <h3>کنترل‌ها روی کامپیوتر</h3>
+            <div class="guide-keys">
+              <div><kbd>W A S D</kbd><span>حرکت</span></div>
+              <div><kbd>ماوس</kbd><span>نشانه‌گیری</span></div>
+              <div><kbd>کلیک چپ</kbd><span>شلیک</span></div>
+              <div><kbd>کلیک راست</kbd><span>نشانه‌روی دقیق</span></div>
+              <div><kbd>Shift</kbd><span>دویدن</span></div>
+              <div><kbd>R</kbd><span>پر کردن خشاب</span></div>
+              <div><kbd>E</kbd><span>برداشتن یا تعویض غنیمت</span></div>
+              <div><kbd>H / G</kbd><span>کیف درمان / صفحهٔ زره</span></div>
+              <div><kbd>1 / 2 / Q</kbd><span>تعویض اسلحه</span></div>
+              <div><kbd>Tab</kbd><span>لیدربورد</span></div>
+              <div><kbd>M</kbd><span>نقشهٔ بزرگ</span></div>
+              <div><kbd>Esc</kbd><span>توقف</span></div>
+            </div>
+          </section>
+          <section class="guide-block">
+            <h3>روی گوشی و تبلت</h3>
+            <p>جوی‌استیک سمت چپ برای حرکت است. جوی‌استیک سمت راست جهت نشانه‌گیری را تعیین می‌کند و دکمهٔ بزرگ نارنجی شلیک می‌کند. هنگام شلیک، نشانه‌گیری کمی به سمت نزدیک‌ترین دشمن کشیده می‌شود.</p>
+            <div class="guide-tips">
+              <div><b>۱. زون را جدی بگیر</b><span>بیرون از دایرهٔ امن هر ثانیه آسیب می‌بینی. دایرهٔ سفید خط‌چین نشان می‌دهد زون بعدی کجاست.</span></div>
+              <div><b>۲. اول غنیمت، بعد نبرد</b><span>چراغ‌های رنگی روی زمین اسلحه و مهمات هستند. با E بردار؛ اسلحهٔ بهتر را جایگزین کن.</span></div>
+              <div><b>۳. صدای شلیک لو می‌دهد</b><span>ربات‌های نزدیک صدای تیراندازی را می‌شنوند و به سمت صدا می‌آیند. جابه‌جا شو و از پوشش استفاده کن.</span></div>
+              <div><b>۴. کمک‌هوایی را از دست نده</b><span>صندوق نارنجی یک اسلحهٔ افسانه‌ای، زره و درمان می‌دهد؛ اما تنها نیست.</span></div>
+              <div><b>۵. حالت بازی و ماموریت روزانه</b><span>در منو یکی از چهار حالت کلاسیک، طوفان سریع، شکارچی یا هاردکور را انتخاب کن. هر روز سه ماموریت داری؛ با کامل کردنشان بستهٔ تدارکات بگیر.</span></div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+
+    <div id="endScreen" class="overlay end-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="endTitle">
+      <div class="overlay-card end-card" id="endCard">
+        <div class="end-burst" aria-hidden="true"></div>
+        <div class="end-top">
+          <span class="end-kicker" id="endKicker">پایان عملیات</span>
+          <h2 class="end-title" id="endTitle">حذف شدی</h2>
+          <p class="end-sub" id="endSub"></p>
+        </div>
+        <div class="end-score-wrap">
+          <div class="end-score-main"><span>امتیاز نبرد</span><strong id="endScore">۰</strong></div>
+          <div class="end-rank" id="endRank">رتبهٔ ۱۲ از ۳۶</div>
+        </div>
+        <div class="end-stats">
+          <div><span>حذف‌ها</span><strong id="endKills">۰</strong></div>
+          <div><span>آسیب واردشده</span><strong id="endDamage">۰</strong></div>
+          <div><span>زمان بقا</span><strong id="endSurvived">۰۰:۰۰</strong></div>
+          <div><span>دقت شلیک</span><strong id="endAccuracy">۰٪</strong></div>
+        </div>
+        <div class="end-breakdown" id="endBreakdown"></div>
+        <div class="end-missions" id="endMissions"></div>
+        <div class="end-submit" id="endSubmit"><span class="spinner" aria-hidden="true"></span><span id="endSubmitText">در حال ثبت رکورد در لیدربورد…</span></div>
+        <div class="end-actions">
+          <button id="playAgainBtn" class="btn btn-primary" type="button">پخش دوباره</button>
+          <button id="endBoardBtn" class="btn btn-ghost" type="button">لیدربورد</button>
+          <button id="endMenuBtn" class="btn btn-ghost" type="button">بازگشت به منو</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  </div>
+
+  <noscript>
+    <div style="position:fixed;inset:0;display:grid;place-items:center;background:#07100e;color:#f2efe4;font-family:Tahoma,sans-serif;z-index:999;text-align:center;padding:24px">
+      برای اجرای بازی، جاوااسکریپت مرورگر را روشن کن.
+    </div>
+  </noscript>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

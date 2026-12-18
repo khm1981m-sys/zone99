@@ -1,0 +1,198 @@
+// ---------------------------------------------------------------------------
+// ZONE//99 — player profile, online leaderboard API with local fallback
+// ---------------------------------------------------------------------------
+import { faNum, uid } from './utils.js';
+
+const PROFILE_KEY = 'zone99.profile.v1';
+const LOCAL_BOARD_KEY = 'zone99.leaderboard.v1';
+const API_URL = '/api/leaderboard';
+const MAX_LOCAL = 50;
+const NAME_CALLSIGNS = ['رادین', 'آرش', 'کیان', 'سام', 'نوید', 'پویا', 'شایان', 'مانی', 'سینا', 'اردلان', 'بردیا', 'فرزاد'];
+
+function readJson(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    return JSON.parse(raw);
+  } catch (err) {
+    return fallback;
+  }
+}
+
+function writeJson(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+    return true;
+  } catch (err) {
+    return false;
+  }
+}
+
+export function sanitizeName(raw, fallback = 'مبارز') {
+  let s = String(raw == null ? '' : raw);
+  // Remove control characters and collapse whitespace.
+  s = s.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
+  // Keep it to 20 code points so Persian / emoji count fairly.
+  s = Array.from(s).slice(0, 20).join('');
+  if (!s) s = fallback;
+  return s;
+}
+
+export function getProfile() {
+  let p = readJson(PROFILE_KEY, null);
+  if (!p || typeof p !== 'object') {
+    const name = `${NAME_CALLSIGNS[Math.floor(Math.random() * NAME_CALLSIGNS.length)]} ${faNum(Math.floor(100 + Math.random() * 900))}`;
+    p = { name, muted: false, bestScore: 0, matches: 0, wins: 0, kills: 0, crates: 0, mode: 'classic' };
+    writeJson(PROFILE_KEY, p);
+  }
+  return {
+    name: sanitizeName(p.name || 'مبارز'),
+    muted: !!p.muted,
+    bestScore: Number.isFinite(p.bestScore) ? p.bestScore : 0,
+    matches: Number.isFinite(p.matches) ? p.matches : 0,
+    wins: Number.isFinite(p.wins) ? p.wins : 0,
+    kills: Number.isFinite(p.kills) ? p.kills : 0,
+    crates: Number.isFinite(p.crates) ? p.crates : 0,
+    mode: typeof p.mode === 'string' && p.mode ? p.mode : 'classic',
+  };
+}
+
+export function saveProfile(patch) {
+  const cur = getProfile();
+  const next = { ...cur, ...patch };
+  if (patch && patch.name != null) next.name = sanitizeName(patch.name, cur.name);
+  writeJson(PROFILE_KEY, next);
+  return next;
+}
+
+export function recordMatchResult(result) {
+  const cur = getProfile();
+  return saveProfile({
+    matches: cur.matches + 1,
+    wins: cur.wins + (result.result === 'win' ? 1 : 0),
+    kills: cur.kills + (result.kills || 0),
+    bestScore: Math.max(cur.bestScore, result.score || 0),
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Local fallback board
+// ---------------------------------------------------------------------------
+export function getLocalScores() {
+  const arr = readJson(LOCAL_BOARD_KEY, []);
+  if (!Array.isArray(arr)) return [];
+  return arr
+    .filter((e) => e && typeof e === 'object' && Number.isFinite(e.score))
+    .map((e) => ({ ...e, isLocal: true }));
+}
+
+function sortBoard(entries) {
+  return entries.slice().sort((a, b) => (
+    (b.score - a.score) || (b.kills - a.kills) || ((a.createdAt || 0) - (b.createdAt || 0))
+  ));
+}
+
+function rankEntries(entries) {
+  return sortBoard(entries).map((e, i) => ({ ...e, rank: i + 1 }));
+}
+
+function saveLocalScore(payload) {
+  const list = getLocalScores();
+  if (payload.matchId && list.some((e) => e.matchId === payload.matchId)) {
+    return rankEntries(list);
+  }
+  const entry = {
+    name: sanitizeName(payload.name),
+    score: Math.max(0, Math.round(payload.score || 0)),
+    kills: Math.max(0, Math.round(payload.kills || 0)),
+    placement: Math.max(1, Math.round(payload.placement || 36)),
+    result: payload.result === 'win' ? 'win' : 'eliminated',
+    damage: Math.max(0, Math.round(payload.damage || 0)),
+    survived: Math.max(0, Math.round(payload.survived || 0)),
+    createdAt: Date.now(),
+    matchId: payload.matchId || uid('local'),
+    isLocal: true,
+  };
+  list.push(entry);
+  const trimmed = sortBoard(list).slice(0, MAX_LOCAL);
+  writeJson(LOCAL_BOARD_KEY, trimmed);
+  return rankEntries(trimmed);
+}
+
+// ---------------------------------------------------------------------------
+// API
+// ---------------------------------------------------------------------------
+async function fetchWithTimeout(url, options = {}, ms = 4500) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function fetchLeaderboard() {
+  try {
+    const res = await fetchWithTimeout(`${API_URL}?limit=50`, { headers: { Accept: 'application/json' }, cache: 'no-store' }, 4500);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const ct = res.headers.get('content-type') || '';
+    if (!ct.includes('application/json')) throw new Error('Not JSON');
+    const data = await res.json();
+    if (!data || !Array.isArray(data.entries)) throw new Error('Bad payload');
+    const entries = data.entries.map((e, i) => ({
+      rank: e.rank || i + 1, name: sanitizeName(e.name || 'مبارز'), score: Math.round(e.score || 0),
+      kills: Math.max(0, Math.round(e.kills || 0)), placement: Math.max(1, Math.round(e.placement || 36)),
+      result: e.result === 'win' ? 'win' : 'eliminated', damage: Math.max(0, Math.round(e.damage || 0)),
+      survived: Math.max(0, Math.round(e.survived || 0)), createdAt: Number(e.createdAt) || 0, isLocal: false,
+    }));
+    return { entries, total: Number(data.total) || entries.length, offline: false, updatedAt: Number(data.updatedAt) || Date.now() };
+  } catch (err) {
+    const entries = rankEntries(getLocalScores()).slice(0, MAX_LOCAL);
+    return { entries, total: entries.length, offline: true, error: String(err && err.message || err) };
+  }
+}
+
+export async function submitScore(payload) {
+  const body = {
+    name: sanitizeName(payload.name),
+    score: Math.round(payload.score || 0),
+    kills: Math.round(payload.kills || 0),
+    placement: Math.round(payload.placement || 36),
+    result: payload.result === 'win' ? 'win' : 'eliminated',
+    damage: Math.round(payload.damage || 0),
+    survived: Math.round(payload.survived || 0),
+    matchId: String(payload.matchId || uid('m')),
+  };
+  try {
+    const res = await fetchWithTimeout(API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(body),
+    }, 5500);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    if (!data || !data.entry) throw new Error('Bad payload');
+    return {
+      ok: true, local: false, entry: { ...data.entry, isLocal: false },
+      rank: data.rank || data.entry.rank || null, total: data.total || null,
+    };
+  } catch (err) {
+    const ranked = saveLocalScore(body);
+    const mine = ranked.find((e) => e.matchId === body.matchId) || ranked.find((e) => e.name === body.name);
+    return {
+      ok: false, local: true, entry: mine || { ...body, isLocal: true },
+      rank: mine ? mine.rank : null, total: ranked.length, error: String(err && err.message || err),
+    };
+  }
+}
+
+/** Small helper for tests and UI: pull the player's best row from a board. */
+export function findPlayerEntry(entries, name) {
+  const n = sanitizeName(name);
+  let best = null;
+  for (const e of entries) {
+    if (e.name === n && (!best || e.score > best.score)) best = e;
+  }
+  return best;
+}
