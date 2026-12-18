@@ -14,6 +14,17 @@ test('GET /api/health responds with JSON', async () => {
   assert.equal(data.service, 'zone99');
 });
 
+test('CORS preflight is accepted so GitHub Pages can use the API', async () => {
+  const res = await worker.fetch(new Request('https://zone99.test/api/leaderboard', {
+    method: 'OPTIONS',
+    headers: { Origin: 'https://khm1981m-sys.github.io', 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'content-type' },
+  }), {});
+  assert.equal(res.status, 204);
+  assert.equal(res.headers.get('access-control-allow-origin'), '*');
+  assert.match(res.headers.get('access-control-allow-methods'), /POST/);
+  assert.match(res.headers.get('access-control-allow-headers'), /Content-Type/i);
+});
+
 test('unknown API routes return a JSON 404', async () => {
   const res = await call('/api/nope');
   assert.equal(res.status, 404);

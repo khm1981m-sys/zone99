@@ -5,7 +5,10 @@ import { faNum, uid } from './utils.js';
 
 const PROFILE_KEY = 'zone99.profile.v1';
 const LOCAL_BOARD_KEY = 'zone99.leaderboard.v1';
-const API_URL = '/api/leaderboard';
+// Online leaderboard API. The same Worker also serves the preview site; GitHub
+// Pages calls it from another origin (CORS is enabled on the Worker).
+const DEFAULT_API_URL = 'https://zone99-y3ya3i-preview.freebuff.site/api/leaderboard';
+const API_URL = (import.meta.env && import.meta.env.VITE_API_URL) || DEFAULT_API_URL;
 const MAX_LOCAL = 50;
 const NAME_CALLSIGNS = ['رادین', 'آرش', 'کیان', 'سام', 'نوید', 'پویا', 'شایان', 'مانی', 'سینا', 'اردلان', 'بردیا', 'فرزاد'];
 
