@@ -169,6 +169,71 @@ export async function recoverAccount(rawId, password) {
   return { player: res.data.player, token: res.data.token };
 }
 
+export async function fetchDuels() {
+  const p = getProfile();
+  const res = await apiFetch('duels', { headers: authHeaders(p.authToken) }, 6000);
+  if (!res.ok || !res.data) {
+    const code = (res.data && res.data.error) || `HTTP ${res.status}`;
+    const err = new Error(code);
+    err.code = code;
+    throw err;
+  }
+  return Array.isArray(res.data.duels) ? res.data.duels : [];
+}
+
+export async function createDuel(rawFriendId) {
+  const friendId = normalizePlayerId(rawFriendId);
+  if (!friendId) {
+    const err = new Error('invalid_player_id');
+    err.code = 'invalid_player_id';
+    throw err;
+  }
+  const p = getProfile();
+  const res = await apiFetch('duels', {
+    method: 'POST',
+    headers: authHeaders(p.authToken, { 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ friendId }),
+  }, 6000);
+  if (!res.ok || !res.data || !res.data.duel) {
+    const code = (res.data && res.data.error) || `HTTP ${res.status}`;
+    const err = new Error(code);
+    err.code = code;
+    throw err;
+  }
+  return res.data.duel;
+}
+
+export async function acceptDuel(id) {
+  const p = getProfile();
+  const res = await apiFetch(`duels/${encodeURIComponent(id)}/accept`, {
+    method: 'POST',
+    headers: authHeaders(p.authToken),
+  }, 6000);
+  if (!res.ok || !res.data || !res.data.duel) {
+    const code = (res.data && res.data.error) || `HTTP ${res.status}`;
+    const err = new Error(code);
+    err.code = code;
+    throw err;
+  }
+  return res.data.duel;
+}
+
+export async function submitDuelScore(id, score) {
+  const p = getProfile();
+  const res = await apiFetch(`duels/${encodeURIComponent(id)}/score`, {
+    method: 'POST',
+    headers: authHeaders(p.authToken, { 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ score: Math.max(0, Math.round(Number(score) || 0)) }),
+  }, 6000);
+  if (!res.ok || !res.data || !res.data.duel) {
+    const code = (res.data && res.data.error) || `HTTP ${res.status}`;
+    const err = new Error(code);
+    err.code = code;
+    throw err;
+  }
+  return res.data.duel;
+}
+
 export async function removeFriend(rawId) {
   const friendId = normalizePlayerId(rawId);
   if (!friendId) return false;

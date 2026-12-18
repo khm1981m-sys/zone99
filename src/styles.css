@@ -1131,7 +1131,22 @@ body.touch .pickup-key { display: none; }
   .friends-me .player-id { font-size: 19px; }
   .friend-add .btn { flex: 1 1 100%; }
   .auth-form .btn { flex: 1 1 100%; }
+  .duel-row .btn { flex: 1 1 100%; }
 }
+
+.friend-row { flex-wrap: wrap; cursor: pointer; }
+.friend-row.open { background: rgba(216, 255, 62, 0.04); border-radius: 10px; }
+.friend-actions { display: none; flex: 1 1 100%; gap: 8px; padding: 2px 46px 4px 0; }
+.friend-row.open .friend-actions { display: flex; }
+.duels-block { margin-bottom: 14px; padding: 10px 12px; border-radius: 14px; background: rgba(114, 220, 255, 0.05); border: 1px solid rgba(114, 220, 255, 0.22); }
+.duels-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.duels-status { font-size: 11px; color: var(--muted); }
+.duels-list { display: flex; flex-direction: column; gap: 8px; }
+.duels-empty { padding: 10px 4px; font-size: 11.5px; line-height: 1.8; color: var(--muted); text-align: center; }
+.duel-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 8px 10px; border-radius: 10px; background: rgba(255, 255, 255, 0.035); border: 1px solid var(--line); }
+.duel-row.done { opacity: 0.85; }
+.duel-info { flex: 1 1 160px; min-width: 0; font-size: 12px; line-height: 1.8; color: var(--text); }
+.duel-info strong { color: #f2efe4; }
 
 .account-auth { display: grid; gap: 10px; margin-bottom: 14px; }
 .account-auth-block { padding: 10px 12px; border-radius: 14px; background: rgba(255, 255, 255, 0.03); border: 1px solid var(--line); }

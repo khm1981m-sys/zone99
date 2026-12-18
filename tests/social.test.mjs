@@ -90,6 +90,22 @@ test('password and account recovery endpoints validate input before touching the
   assert.equal(res.headers.get('allow'), 'POST');
 });
 
+test('duel endpoints require a player token before touching the database', async () => {
+  const call = (path, init) => worker.fetch(new Request(`https://zone99.test${path}`, init), {});
+
+  let res = await call('/api/duels');
+  assert.equal(res.status, 401);
+  assert.equal((await res.json()).error, 'unauthorized');
+
+  res = await call('/api/duels', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ friendId: 'Z99-ABC234' }),
+  });
+  assert.equal(res.status, 401);
+
+  res = await call('/api/duels/D12345678/accept', { method: 'POST' });
+  assert.equal(res.status, 401);
+});
+
 test('CORS preflight allows the Authorization header used for accounts and friends', async () => {
   const res = await worker.fetch(new Request('https://zone99.test/api/friends', {
     method: 'OPTIONS',

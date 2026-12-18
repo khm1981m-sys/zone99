@@ -353,6 +353,11 @@
           <input id="friendIdInput" type="text" dir="ltr" maxlength="12" autocapitalize="characters" spellcheck="false" placeholder="Z99-XXXXXX" aria-label="شناسهٔ دوست">
           <button id="friendAddBtn" class="btn btn-small btn-primary" type="submit">افزودن دوست</button>
         </form>
+        <div class="duels-block">
+          <div class="duels-head"><span class="kicker">دوئل با دوستان</span><span id="duelsStatus" class="duels-status"></span></div>
+          <p class="account-auth-desc">روی دوستت بزن و «ساخت دوئل» را انتخاب کن. هر دو با یک نقشهٔ یکسان بازی می‌کنید؛ هر کس امتیاز بیشتری بگیرد برنده است.</p>
+          <div id="duelsList" class="duels-list" aria-live="polite"></div>
+        </div>
         <div class="account-auth">
           <div class="account-auth-block">
             <span class="kicker">پسورد اکانت</span>

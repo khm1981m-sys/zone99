@@ -164,6 +164,97 @@ function clampCoinCount(raw, max) {
   return Math.max(0, Math.min(max, Math.round(n)));
 }
 
+function publicDuel(row) {
+  return {
+    id: row.id,
+    seed: Number(row.seed) || 0,
+    challengerId: row.challenger_id,
+    challengerName: row.challenger_name,
+    opponentId: row.opponent_id,
+    opponentName: row.opponent_name,
+    challengerScore: row.challenger_score == null ? null : Number(row.challenger_score),
+    opponentScore: row.opponent_score == null ? null : Number(row.opponent_score),
+    status: row.status,
+    createdAt: Number(row.created_at) || 0,
+    updatedAt: Number(row.updated_at) || 0,
+  };
+}
+
+async function listDuels(env, playerId) {
+  const res = await env.DB.prepare(
+    'SELECT * FROM duels WHERE challenger_id = ?1 OR opponent_id = ?1 ORDER BY updated_at DESC LIMIT 20'
+  ).bind(playerId).all();
+  return ((res && res.results) || []).map(publicDuel);
+}
+
+async function loadDuel(env, rawId) {
+  const id = String(rawId == null ? '' : rawId).trim().toUpperCase();
+  if (!id || !/^D[A-F0-9]{8}$/.test(id)) return null;
+  return env.DB.prepare('SELECT * FROM duels WHERE id = ?1').bind(id).first();
+}
+
+async function handleCreateDuel(request, env, me) {
+  const parsed = await readJsonBody(request);
+  if (parsed.error) return parsed.error;
+  const friendId = normalizePlayerId(parsed.body.friendId || parsed.body.to);
+  if (!friendId) return json({ error: 'invalid_player_id', message: 'Player ID looks like Z99-XXXXXX' }, 400);
+  if (friendId === me.row.id) return json({ error: 'cannot_duel_self', message: 'You cannot duel yourself' }, 400);
+  const opponent = await env.DB.prepare(`SELECT ${PLAYER_COLS} FROM players WHERE id = ?1`).bind(friendId).first();
+  if (!opponent) return json({ error: 'player_not_found', message: 'No player with this ID was found' }, 404);
+  const open = await env.DB.prepare(
+    `SELECT COUNT(*) AS n FROM duels WHERE status IN ('pending', 'active') AND
+     ((challenger_id = ?1 AND opponent_id = ?2) OR (challenger_id = ?2 AND opponent_id = ?1))`
+  ).bind(me.row.id, friendId).first();
+  if (open && Number(open.n) >= 3) return json({ error: 'duel_limit', message: 'Too many open duels with this player' }, 400);
+  const now = Date.now();
+  const id = 'D' + bytesToHex(crypto.getRandomValues(new Uint8Array(4))).toUpperCase();
+  const seed = (crypto.getRandomValues(new Uint32Array(1))[0] % 0x7fffffff) || 1;
+  await env.DB.prepare(
+    `INSERT INTO duels (id, seed, challenger_id, challenger_name, opponent_id, opponent_name, status, created_at, updated_at)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'pending', ?7, ?7)`
+  ).bind(id, seed, me.row.id, me.row.name, friendId, opponent.name, now).run();
+  const row = await loadDuel(env, id);
+  return json({ ok: true, duel: publicDuel(row) }, 201);
+}
+
+async function handleAcceptDuel(env, me, duelId) {
+  const d = await loadDuel(env, duelId);
+  if (!d) return json({ error: 'duel_not_found', message: 'Duel not found' }, 404);
+  if (d.opponent_id !== me.row.id) return json({ error: 'not_opponent', message: 'Only the challenged player can accept this duel' }, 403);
+  if (d.status === 'pending') {
+    await env.DB.prepare("UPDATE duels SET status = 'active', updated_at = ?2 WHERE id = ?1")
+      .bind(d.id, Date.now()).run();
+  }
+  const row = await loadDuel(env, d.id);
+  return json({ ok: true, duel: publicDuel(row) });
+}
+
+async function handleDuelScore(request, env, me, duelId) {
+  const parsed = await readJsonBody(request);
+  if (parsed.error) return parsed.error;
+  const d = await loadDuel(env, duelId);
+  if (!d) return json({ error: 'duel_not_found', message: 'Duel not found' }, 404);
+  const isChallenger = d.challenger_id === me.row.id;
+  const isOpponent = d.opponent_id === me.row.id;
+  if (!isChallenger && !isOpponent) return json({ error: 'not_in_duel', message: 'You are not in this duel' }, 403);
+  if (d.status === 'pending') return json({ error: 'duel_not_accepted', message: 'The duel is not accepted yet' }, 400);
+  const score = clampInt(parsed.body.score, 0, 10000000, 0);
+  const now = Date.now();
+  if (d.status !== 'finished') {
+    const prevC = d.challenger_score == null ? null : Number(d.challenger_score);
+    const prevO = d.opponent_score == null ? null : Number(d.opponent_score);
+    const cScore = isChallenger ? Math.max(prevC == null ? -1 : prevC, score) : prevC;
+    const oScore = isOpponent ? Math.max(prevO == null ? -1 : prevO, score) : prevO;
+    const both = cScore != null && oScore != null;
+    const status = both ? 'finished' : 'active';
+    await env.DB.prepare(
+      'UPDATE duels SET challenger_score = ?2, opponent_score = ?3, status = ?4, updated_at = ?5 WHERE id = ?1'
+    ).bind(d.id, cScore, oScore, status, now).run();
+  }
+  const row = await loadDuel(env, d.id);
+  return json({ ok: true, duel: publicDuel(row) });
+}
+
 async function handleSetPassword(request, env, me) {
   const parsed = await readJsonBody(request);
   if (parsed.error) return parsed.error;
@@ -350,6 +441,21 @@ async function ensureSchema(env) {
         created_at INTEGER NOT NULL,
         PRIMARY KEY (player_id, friend_id)
       )`),
+      env.DB.prepare(`CREATE TABLE IF NOT EXISTS duels (
+        id TEXT PRIMARY KEY,
+        seed INTEGER NOT NULL,
+        challenger_id TEXT NOT NULL,
+        challenger_name TEXT NOT NULL,
+        opponent_id TEXT NOT NULL,
+        opponent_name TEXT NOT NULL,
+        challenger_score INTEGER,
+        opponent_score INTEGER,
+        status TEXT NOT NULL DEFAULT 'pending',
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      )`),
+      env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_duels_challenger ON duels(challenger_id, updated_at)'),
+      env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_duels_opponent ON duels(opponent_id, updated_at)'),
     ]);
   })().catch((err) => {
     schemaReady = null;
@@ -671,6 +777,29 @@ export default {
       if (url.pathname === '/api/players/recover') {
         if (request.method !== 'POST') return json({ error: 'method_not_allowed' }, 405, { Allow: 'POST' });
         return await handleRecoverAccount(request, env);
+      }
+      if (url.pathname === '/api/duels') {
+        const auth = await requirePlayer(request, env);
+        if (auth.error) return auth.error;
+        if (request.method === 'GET') return json({ ok: true, duels: await listDuels(env, auth.row.id) });
+        if (request.method === 'POST') return await handleCreateDuel(request, env, auth);
+        return json({ error: 'method_not_allowed' }, 405, { Allow: 'GET, POST' });
+      }
+      if (url.pathname.startsWith('/api/duels/')) {
+        const auth = await requirePlayer(request, env);
+        if (auth.error) return auth.error;
+        const parts = url.pathname.slice('/api/duels/'.length).split('/');
+        const duelId = parts[0] || '';
+        const action = parts[1] || '';
+        if (action === 'accept') {
+          if (request.method !== 'POST') return json({ error: 'method_not_allowed' }, 405, { Allow: 'POST' });
+          return await handleAcceptDuel(env, auth, duelId);
+        }
+        if (action === 'score') {
+          if (request.method !== 'POST') return json({ error: 'method_not_allowed' }, 405, { Allow: 'POST' });
+          return await handleDuelScore(request, env, auth, duelId);
+        }
+        return json({ error: 'not_found' }, 404);
       }
       if (url.pathname === '/api/friends') {
         const auth = await requirePlayer(request, env);

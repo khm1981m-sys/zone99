@@ -21,6 +21,7 @@ import {
   ensurePlayer, loginAsGuest, syncPlayerName,
   normalizePlayerId, fetchFriends, addFriend, removeFriend,
   setAccountPassword, recoverAccount,
+  fetchDuels, createDuel, acceptDuel, submitDuelScore,
 } from './social.js';
 
 // ---------------------------------------------------------------------------
@@ -50,7 +51,7 @@ const IDS = [
   'missionsCloseBtn', 'missionsOverlayList', 'missionCrates', 'missionCratesOverlay', 'endMissions',
   'shopOverlay', 'shopCloseBtn', 'shopCoins', 'shopList',
   'missionsQuickBtn', 'friendsOverlay', 'friendsCloseBtn', 'friendsMyId', 'friendsCopyIdBtn',
-  'friendAddForm', 'friendIdInput', 'friendAddBtn', 'friendsList', 'friendsStatus',
+  'friendAddForm', 'friendIdInput', 'friendAddBtn', 'friendsList', 'friendsStatus', 'duelsList', 'duelsStatus',
   'accountPasswordForm', 'accountPasswordInput', 'accountCurrentPasswordInput', 'accountPasswordSaveBtn',
   'accountRecoverForm', 'recoverIdInput', 'recoverPasswordInput', 'recoverBtn',
   'accountPanel', 'accountKind', 'accountName', 'playerIdText', 'copyPlayerIdBtn', 'guestLoginBtn',
@@ -78,6 +79,8 @@ const state = {
   profile: null,
   board: { entries: [], total: 0, offline: false, loading: false, updatedAt: 0, period: 'daily' },
   friends: { list: [], loading: false, error: null },
+  duels: { list: [], loading: false, error: null },
+  duel: null,
   isTouchDevice: false,
   touch: false,
   mouseMoved: false,
@@ -382,7 +385,7 @@ function renderFriends() {
   els.friendsList.innerHTML = f.list.map((fr) => {
     const initial = Array.from(String(fr.name || 'م'))[0] || 'م';
     return `
-      <div class="friend-row">
+      <div class="friend-row" data-friend-id="${escHtml(fr.id)}">
         <span class="friend-avatar" aria-hidden="true">${escHtml(initial)}</span>
         <div class="friend-info">
           <strong>${escHtml(fr.name || 'مبارز')}</strong>
@@ -390,8 +393,108 @@ function renderFriends() {
         </div>
         <span class="friend-score">${faNum(Math.round(fr.bestScore || 0))}<small>امتیاز</small></span>
         <button class="btn btn-small btn-ghost friend-remove" type="button" data-friend-id="${escHtml(fr.id)}">حذف</button>
+        <div class="friend-actions">
+          <button class="btn btn-small btn-primary friend-duel" type="button" data-friend-id="${escHtml(fr.id)}">ساخت دوئل</button>
+        </div>
       </div>`;
   }).join('');
+}
+
+function duelOpponent(d, meId) {
+  const isChallenger = d.challengerId === meId;
+  return {
+    isChallenger,
+    name: isChallenger ? d.opponentName : d.challengerName,
+    id: isChallenger ? d.opponentId : d.challengerId,
+    myScore: isChallenger ? d.challengerScore : d.opponentScore,
+    theirScore: isChallenger ? d.opponentScore : d.challengerScore,
+  };
+}
+
+function renderDuels() {
+  if (!els.duelsList) return;
+  const meId = (state.profile && state.profile.playerId) || '';
+  const list = (state.duels && state.duels.list) || [];
+  if (els.duelsStatus) {
+    els.duelsStatus.innerHTML = state.duels.error
+      ? `<span class="offline">${escHtml(state.duels.error)}</span>`
+      : (list.length ? `${faNum(list.length)} دوئل` : '');
+  }
+  const emptyHtml = '<div class="duels-empty">هنوز دوئلی نداری. روی دوستت بزن و «ساخت دوئل» را انتخاب کن.</div>';
+  if (!list.length) {
+    els.duelsList.innerHTML = emptyHtml;
+    return;
+  }
+  els.duelsList.innerHTML = list.slice(0, 12).map((d) => {
+    if (meId && d.opponentId !== meId && d.challengerId !== meId) return '';
+    const o = duelOpponent(d, meId);
+    let line = '';
+    let action = '';
+    if (d.status === 'pending') {
+      if (!o.isChallenger) {
+        line = `<strong>${escHtml(o.name)}</strong> تو را به دوئل دعوت کرده`;
+        action = `<button class="btn btn-small btn-primary duel-accept" type="button" data-duel-id="${escHtml(d.id)}">قبول و شروع دوئل</button>`;
+      } else {
+        line = `دعوت دوئل برای <strong>${escHtml(o.name)}</strong> فرستاده شد • در انتظار قبول او`;
+      }
+    } else if (d.status === 'active') {
+      if (o.myScore == null) {
+        line = `دوئل با <strong>${escHtml(o.name)}</strong>${o.theirScore != null ? ` • امتیاز او: ${faNum(o.theirScore)}` : ' • نوبت توست'}`;
+        action = `<button class="btn btn-small btn-primary duel-play" type="button" data-duel-id="${escHtml(d.id)}">شروع دوئل</button>`;
+      } else {
+        line = `امتیاز تو ثبت شد: ${faNum(o.myScore)} • منتظر امتیاز <strong>${escHtml(o.name)}</strong>`;
+      }
+    } else if (d.status === 'finished') {
+      const mine = o.myScore == null ? 0 : o.myScore;
+      const theirs = o.theirScore == null ? 0 : o.theirScore;
+      const verdict = mine > theirs ? 'بردی!' : mine < theirs ? 'باختی' : 'مساوی';
+      line = `<strong>${verdict}</strong> • تو ${faNum(mine)} — ${escHtml(o.name)} ${faNum(theirs)}`;
+    }
+    if (!line) return '';
+    return `<div class="duel-row${d.status === 'finished' ? ' done' : ''}"><div class="duel-info">${line}</div>${action}</div>`;
+  }).join('') || emptyHtml;
+}
+
+async function refreshDuels() {
+  if (!els.duelsList) return;
+  state.duels.loading = true;
+  try {
+    state.profile = await ensurePlayer();
+    state.duels.list = await fetchDuels();
+    state.duels.error = null;
+  } catch (err) {
+    state.duels.error = 'فهرست دوئل‌ها در دسترس نیست';
+  } finally {
+    state.duels.loading = false;
+    renderDuels();
+  }
+}
+
+async function playDuel(id) {
+  const duel = (state.duels.list || []).find((d) => d.id === id);
+  if (!duel) return;
+  try {
+    state.profile = await ensurePlayer();
+    renderAccount();
+    let accepted = duel;
+    if (duel.status === 'pending') accepted = await acceptDuel(duel.id);
+    const o = duelOpponent(accepted, state.profile.playerId);
+    if (o.myScore != null) {
+      showToast('امتیاز تو در این دوئل ثبت شده؛ منتظر دوستت باش');
+      refreshDuels();
+      return;
+    }
+    state.duel = { id: accepted.id, seed: Number(accepted.seed) || 0, opponentName: o.name };
+    closeOverlay();
+    startGame();
+  } catch (err) {
+    const code = err && err.code;
+    if (code === 'duel_not_found') showToast('این دوئل پیدا نشد');
+    else if (code === 'not_opponent') showToast('فقط بازیکن دعوت‌شده می‌تواند قبول کند');
+    else if (code === 'unauthorized') showToast('اول با دکمهٔ «ورود مهمان» وارد حساب شو');
+    else showToast('شروع دوئل ناموفق بود؛ دوباره تلاش کن');
+    refreshDuels();
+  }
 }
 
 async function refreshFriends() {
@@ -403,11 +506,18 @@ async function refreshFriends() {
     renderAccount();
     state.friends.list = await fetchFriends();
     state.friends.error = null;
+    try {
+      state.duels.list = await fetchDuels();
+      state.duels.error = null;
+    } catch (err2) {
+      state.duels.error = 'فهرست دوئل‌ها در دسترس نیست';
+    }
   } catch (err) {
     state.friends.error = 'اتصال به سرور برقرار نشد؛ دوستان فعلاً در دسترس نیستند';
   } finally {
     state.friends.loading = false;
     renderFriends();
+    renderDuels();
   }
 }
 
@@ -418,6 +528,7 @@ function openFriends() {
   els.friendsOverlay.classList.remove('hidden');
   renderAccount();
   renderFriends();
+  renderDuels();
   refreshFriends();
 }
 
@@ -1418,20 +1529,57 @@ function setupMenuUI() {
     }
   });
   els.friendsList.addEventListener('click', async (e) => {
+    const duelBtn = e.target && e.target.closest ? e.target.closest('.friend-duel') : null;
+    if (duelBtn) {
+      const id = duelBtn.dataset.friendId;
+      if (!id) return;
+      duelBtn.disabled = true;
+      try {
+        state.profile = await ensurePlayer();
+        renderAccount();
+        await createDuel(id);
+        showToast('دوئل ساخته شد؛ منتظر قبول دوستت باش');
+        refreshDuels();
+      } catch (err) {
+        const code = err && err.code;
+        if (code === 'player_not_found') showToast('بازیکنی با این شناسه پیدا نشد');
+        else if (code === 'duel_limit') showToast('دوئل‌های باز با این دوست زیاد است؛ اول آن‌ها را تمام کن');
+        else if (code === 'unauthorized') showToast('اول با دکمهٔ «ورود مهمان» وارد حساب شو');
+        else if (code === 'invalid_player_id') showToast('شناسهٔ بازیکن باید مثل Z99-AB12CD باشد');
+        else showToast('ساخت دوئل ناموفق بود؛ دوباره تلاش کن');
+      } finally {
+        duelBtn.disabled = false;
+      }
+      return;
+    }
     const btn = e.target && e.target.closest ? e.target.closest('.friend-remove') : null;
+    if (btn) {
+      const id = btn.dataset.friendId;
+      if (!id) return;
+      btn.disabled = true;
+      const ok = await removeFriend(id);
+      if (ok) {
+        state.friends.list = state.friends.list.filter((f) => f.id !== id);
+        renderFriends();
+        showToast('از دوستانت حذف شد');
+      } else {
+        btn.disabled = false;
+        showToast('حذف دوست ناموفق بود؛ دوباره تلاش کن');
+      }
+      return;
+    }
+    if (e.target && e.target.closest) {
+      const row = e.target.closest('.friend-row');
+      if (row) row.classList.toggle('open');
+    }
+  });
+  if (els.duelsList) els.duelsList.addEventListener('click', async (e) => {
+    const btn = e.target && e.target.closest ? e.target.closest('.duel-accept, .duel-play') : null;
     if (!btn) return;
-    const id = btn.dataset.friendId;
+    const id = btn.dataset.duelId;
     if (!id) return;
     btn.disabled = true;
-    const ok = await removeFriend(id);
-    if (ok) {
-      state.friends.list = state.friends.list.filter((f) => f.id !== id);
-      renderFriends();
-      showToast('از دوستانت حذف شد');
-    } else {
-      btn.disabled = false;
-      showToast('حذف دوست ناموفق بود؛ دوباره تلاش کن');
-    }
+    await playDuel(id);
   });
   els.friendsCloseBtn.addEventListener('click', closeOverlay);
   els.menuSoundBtn.addEventListener('click', toggleSound);
@@ -1575,7 +1723,8 @@ function startGame() {
   els.weaponSlots.innerHTML = '';
   els.weaponIcon.innerHTML = '';
 
-  const mode = GAME_MODES[state.selectedMode] ? state.selectedMode : 'classic';
+  const duelCtx = state.duel;
+  const mode = duelCtx ? 'classic' : (GAME_MODES[state.selectedMode] ? state.selectedMode : 'classic');
   let bonusSupplies = 0;
   if ((state.profile.crates || 0) > 0) {
     bonusSupplies = 1;
@@ -1584,9 +1733,9 @@ function startGame() {
   state.bonusUsed = bonusSupplies > 0;
   if (els.dropBanner) {
     const sub = els.dropBanner.querySelector('small');
-    if (sub) sub.textContent = `${GAME_MODES[mode].name} • در حال فرود در جزیرهٔ خاکستر…`;
+    if (sub) sub.textContent = `${duelCtx ? 'دوئل با ' + duelCtx.opponentName + ' • ' : ''}${GAME_MODES[mode].name} • در حال فرود در جزیرهٔ خاکستر…`;
   }
-  const seed = ((Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0) || 1;
+  const seed = duelCtx && duelCtx.seed ? duelCtx.seed : (((Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0) || 1);
   state.game = new Game(state.world, {
     playerName: name, seed, audio: state.audio, onEvent: handleGameEvent, touchMode: state.touch, mode, bonusSupplies,
   });
@@ -1608,6 +1757,7 @@ function exitToMenu() {
   els.gameScreen.classList.add('hidden');
   els.menuScreen.classList.remove('hidden');
   state.game = null;
+  state.duel = null;
   state.audio.stopAmbient();
   resetInputs();
   els.hud.classList.remove('dropping');
@@ -1697,6 +1847,29 @@ function showEndScreen(result) {
   const earnedCoins = Math.max(10, Math.floor((result.score || 0) / 40) + (result.kills || 0) * 8 + (result.result === 'win' ? 150 : 0));
   state.profile = saveProfile({ coins: (state.profile.coins || 0) + earnedCoins });
   setTimeout(() => showToast(`+${faNum(earnedCoins)} سکه دریافت کردی`), 1200);
+
+  const duelCtx = state.duel;
+  state.duel = null;
+  if (duelCtx) {
+    submitDuelScore(duelCtx.id, result.score).then((d) => {
+      const isChallenger = d.challengerId === state.profile.playerId;
+      const mine = isChallenger ? d.challengerScore : d.opponentScore;
+      const theirs = isChallenger ? d.opponentScore : d.challengerScore;
+      const oppName = isChallenger ? d.opponentName : d.challengerName;
+      let msg;
+      if (d.status === 'finished' && mine != null && theirs != null) {
+        if (mine > theirs) msg = `دوئل را بردی! ${faNum(mine)} به ${faNum(theirs)}`;
+        else if (mine < theirs) msg = `دوئل را باختی ${faNum(mine)} به ${faNum(theirs)}`;
+        else msg = `دوئل مساوی شد (${faNum(mine)})`;
+      } else {
+        msg = `امتیاز تو در دوئل ثبت شد: ${faNum(mine == null ? 0 : mine)} • منتظر ${oppName}`;
+      }
+      setTimeout(() => showToast(msg), 1800);
+      refreshDuels();
+    }).catch(() => {
+      setTimeout(() => showToast('ثبت امتیاز دوئل ناموفق بود'), 1800);
+    });
+  }
 
   submitScore({ ...result, playerId: state.profile.playerId }).then((res) => {
     if (state.end.result !== result) return;
