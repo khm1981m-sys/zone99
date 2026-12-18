@@ -1,6 +1,6 @@
 // ---------------------------------------------------------------------------
-// ZONE//99 — optional 3D view. Renders the same match as a lit, low-poly
-// third-person scene with raw WebGL (no extra dependencies).
+// ZONE//99 — optional 3D view. Renders the same match as a lit, detailed
+// low-poly third-person scene with raw WebGL (no extra dependencies).
 // World plane: x → X, y → Z, up → Y. The camera looks north (−Z), so movement
 // and the minimap match the 2D view.
 // ---------------------------------------------------------------------------
@@ -12,11 +12,22 @@ import { gunLength } from './art.js';
 const TAU = Math.PI * 2;
 const VERT_FLOATS = 10; // pos(3) + normal(3) + rgba(4)
 const WALL_H = 76;
+const SHADOW_Y = 0.12;
+
+// Sun direction (from the ground toward the sun): north-west, low afternoon sun.
 const LIGHT = (() => {
-  const x = 0.42, y = 0.82, z = -0.38;
+  const x = -0.45, y = 0.80, z = -0.42;
   const l = Math.hypot(x, y, z);
   return [x / l, y / l, z / l];
 })();
+// Ground-plane projection offsets for a point at height y.
+const SH_X = -LIGHT[0] / LIGHT[1];
+const SH_Z = -LIGHT[2] / LIGHT[1];
+
+const FOG_COLOR = [0.30, 0.41, 0.42];
+const SUN_COLOR = [1.05, 0.88, 0.66];
+const SKY_AMB = [0.30, 0.45, 0.52];
+const GROUND_AMB = [0.20, 0.18, 0.15];
 
 // ---------------------------------------------------------------------------
 // Colour helpers
@@ -40,6 +51,20 @@ function tint(hex, f, alpha = 1) {
 function rgba(hex, alpha) {
   const c = rgb(hex);
   return [c[0], c[1], c[2], alpha];
+}
+function shade(col, f, alpha) {
+  return [Math.min(1, col[0] * f), Math.min(1, col[1] * f), Math.min(1, col[2] * f), alpha == null ? col[3] : alpha];
+}
+function mixCol(a, b, t) {
+  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t];
+}
+function hash1(n) {
+  const s = Math.sin(n * 12.9898 + 4.1414) * 43758.5453;
+  return s - Math.floor(s);
+}
+function norm3(x, y, z) {
+  const l = Math.hypot(x, y, z) || 1;
+  return [x / l, y / l, z / l];
 }
 
 // ---------------------------------------------------------------------------
@@ -118,7 +143,7 @@ function invert(out, a) {
 }
 
 // ---------------------------------------------------------------------------
-// Mesh builder: grows a float buffer of coloured, lit triangles.
+// Mesh builder: grows a float buffer of coloured, flat-normal triangles.
 // ---------------------------------------------------------------------------
 class MeshBuilder {
   constructor(floats = 60000) {
@@ -145,7 +170,21 @@ class MeshBuilder {
     this.n = i + VERT_FLOATS;
   }
 
+  // Triangle with a flat normal computed from its corners.
+  tri(a, b, c, ca, cb = ca, cc = ca) {
+    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+    const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const l = Math.hypot(nx, ny, nz) || 1;
+    nx /= l; ny /= l; nz /= l;
+    this.ensure(3 * VERT_FLOATS);
+    this.v(a[0], a[1], a[2], nx, ny, nz, ca);
+    this.v(b[0], b[1], b[2], nx, ny, nz, cb);
+    this.v(c[0], c[1], c[2], nx, ny, nz, cc);
+  }
+
   quad(ax, ay, az, bx, by, bz, cx, cy, cz, dx, dy, dz, nx, ny, nz, col) {
+    this.ensure(6 * VERT_FLOATS);
     this.v(ax, ay, az, nx, ny, nz, col);
     this.v(bx, by, bz, nx, ny, nz, col);
     this.v(cx, cy, cz, nx, ny, nz, col);
@@ -186,6 +225,33 @@ class MeshBuilder {
     this.quad(x01, ya, z01, x01, yb, z01, x11, yb, z11, x11, ya, z11, fx, 0, fz, col);
   }
 
+  // Oriented box: centre (cx, cy, cz) in the yawed local frame, with an extra
+  // pitch rotation around the local X (right) axis. Positive pitch leans the
+  // top forward and swings a downward limb forward.
+  orientedBox(base, ex, ez, c, s, cx, cy, cz, pitch, hx, hy, hz, col, topCol = col) {
+    this.ensure(36 * VERT_FLOATS);
+    const rx = -s, rz = c, fx = c, fz = s;
+    const cp = Math.cos(pitch), sp = Math.sin(pitch);
+    const Cx = ex + rx * cx + fx * cz, Cy = base + cy, Cz = ez + rz * cx + fz * cz;
+    const axx = rx * hx, axz = rz * hx;
+    const ayx = fx * (-sp) * hy, ayy = cp * hy, ayz = fz * (-sp) * hy;
+    const azx = fx * sp * hz, azy = cp * hz, azz = fz * sp * hz;
+    const P = (sa, sb, sc) => [
+      Cx + sa * axx + sb * ayx + sc * azx,
+      Cy + sa * 0 + sb * ayy + sc * azy,
+      Cz + sa * axz + sb * ayz + sc * azz,
+    ];
+    const c000 = P(-1, -1, -1), c100 = P(1, -1, -1), c010 = P(-1, 1, -1), c110 = P(1, 1, -1);
+    const c001 = P(-1, -1, 1), c101 = P(1, -1, 1), c011 = P(-1, 1, 1), c111 = P(1, 1, 1);
+    const nAy = norm3(ayx, ayy, ayz), nAx = norm3(axx, 0, axz), nAz = norm3(azx, azy, azz);
+    this.quad(c010[0], c010[1], c010[2], c110[0], c110[1], c110[2], c111[0], c111[1], c111[2], c011[0], c011[1], c011[2], nAy[0], nAy[1], nAy[2], topCol);
+    this.quad(c000[0], c000[1], c000[2], c001[0], c001[1], c001[2], c101[0], c101[1], c101[2], c100[0], c100[1], c100[2], -nAy[0], -nAy[1], -nAy[2], col);
+    this.quad(c000[0], c000[1], c000[2], c010[0], c010[1], c010[2], c011[0], c011[1], c011[2], c001[0], c001[1], c001[2], -nAx[0], -nAx[1], -nAx[2], col);
+    this.quad(c100[0], c100[1], c100[2], c101[0], c101[1], c101[2], c111[0], c111[1], c111[2], c110[0], c110[1], c110[2], nAx[0], nAx[1], nAx[2], col);
+    this.quad(c000[0], c000[1], c000[2], c100[0], c100[1], c100[2], c110[0], c110[1], c110[2], c010[0], c010[1], c010[2], -nAz[0], -nAz[1], -nAz[2], col);
+    this.quad(c001[0], c001[1], c001[2], c011[0], c011[1], c011[2], c111[0], c111[1], c111[2], c101[0], c101[1], c101[2], nAz[0], nAz[1], nAz[2], col);
+  }
+
   // Flat ring on the ground (Y = y).
   ring(cx, cz, r0, r1, y, segs, col) {
     this.ensure(segs * 6 * VERT_FLOATS);
@@ -216,73 +282,318 @@ class MeshBuilder {
       this.v(x0, y1, z0, c0, 0, s0, col1);
     }
   }
+
+  // Tapered vertical prism (trunk, cone, canopy layer). Optional top cap.
+  prismY(cx, cz, r0, r1, y0, y1, segs, col0, col1, capCol = null, rot = 0) {
+    this.ensure(segs * 6 * VERT_FLOATS + segs * 3 * VERT_FLOATS);
+    for (let i = 0; i < segs; i++) {
+      const a0 = rot + (i / segs) * TAU, a1 = rot + ((i + 1) / segs) * TAU;
+      const c0 = Math.cos(a0), s0 = Math.sin(a0), c1 = Math.cos(a1), s1 = Math.sin(a1);
+      const p0 = [cx + c0 * r0, y0, cz + s0 * r0];
+      const p1 = [cx + c1 * r0, y0, cz + s1 * r0];
+      const p2 = [cx + c1 * r1, y1, cz + s1 * r1];
+      const p3 = [cx + c0 * r1, y1, cz + s0 * r1];
+      if (r1 > 0.01) {
+        this.tri(p0, p2, p1, col0, col1, col0);
+        this.tri(p0, p3, p2, col0, col1, col1);
+      } else {
+        this.tri(p0, [cx, y1, cz], p1, col0, col1, col0);
+      }
+      if (capCol && r1 > 0.01) {
+        this.tri([cx, y1, cz], p2, p3, capCol, capCol, capCol);
+      }
+    }
+  }
+
+  // Horizontal cylinder (wheels): axis 'x' or 'z'.
+  prismAxis(cx, cy, cz, r, halfLen, axis, segs, colSide, colCap = null, colSide2 = colSide) {
+    this.ensure(segs * 12 * VERT_FLOATS);
+    const pt = (a, sgn) => (axis === 'x'
+      ? [cx + sgn * halfLen, cy + Math.cos(a) * r, cz + Math.sin(a) * r]
+      : [cx + Math.cos(a) * r, cy + Math.sin(a) * r, cz + sgn * halfLen]);
+    for (let i = 0; i < segs; i++) {
+      const a0 = (i / segs) * TAU, a1 = ((i + 1) / segs) * TAU;
+      const p0 = pt(a0, -1), p1 = pt(a1, -1), q0 = pt(a0, 1), q1 = pt(a1, 1);
+      this.tri(p0, q1, q0, colSide, colSide2, colSide2);
+      this.tri(p0, p1, q1, colSide, colSide, colSide2);
+      if (colCap) {
+        const cNeg = axis === 'x' ? [cx - halfLen, cy, cz] : [cx, cy, cz - halfLen];
+        const cPos = axis === 'x' ? [cx + halfLen, cy, cz] : [cx, cy, cz + halfLen];
+        this.tri(cNeg, p1, p0, colCap, colCap, colCap);
+        this.tri(cPos, q0, q1, colCap, colCap, colCap);
+      }
+    }
+  }
+
+  // Faceted low-poly ellipsoid with vertical colour gradient and slight
+  // per-face brightness variation for a hand-made look.
+  sphereLow(cx, cy, cz, rx, ry, rz, segs, rings, colTop, colBottom, jitter = 0.06, seed = 1) {
+    this.ensure((segs * rings * 2 + segs * 2) * 3 * VERT_FLOATS);
+    const ringCol = [];
+    for (let r = 0; r <= rings; r++) {
+      const t = Math.pow(r / rings, 0.85);
+      ringCol.push(mixCol(colTop, colBottom, t));
+    }
+    const pt = (r, a) => {
+      const phi = (r / rings) * Math.PI;
+      const sy = Math.cos(phi), sr = Math.sin(phi);
+      return [cx + Math.cos(a) * sr * rx, cy + sy * ry, cz + Math.sin(a) * sr * rz];
+    };
+    for (let r = 0; r < rings; r++) {
+      for (let i = 0; i < segs; i++) {
+        const a0 = (i / segs) * TAU, a1 = ((i + 1) / segs) * TAU;
+        const j = 1 + (hash1(seed * 7.7 + r * 13.1 + i * 3.3) - 0.5) * 2 * jitter;
+        const c0 = shade(ringCol[r], j), c1 = shade(ringCol[r + 1], j);
+        const p00 = pt(r, a0), p01 = pt(r, a1), p10 = pt(r + 1, a0), p11 = pt(r + 1, a1);
+        if (r === 0) {
+          this.tri(p00, p11, p10, c0, c1, c1);
+        } else if (r === rings - 1) {
+          this.tri(p00, p01, p10, c0, c0, c1);
+        } else {
+          this.tri(p00, p01, p10, c0, c0, c1);
+          this.tri(p01, p11, p10, c0, c1, c1);
+        }
+      }
+    }
+  }
+
+  // Open dome (parachute canopy): upper half of an ellipsoid with stripes.
+  domeLow(cx, cy, cz, rx, ry, rz, segs, rings, colA, colB, jitter = 0.04, seed = 2) {
+    this.ensure((segs * rings * 2) * 3 * VERT_FLOATS);
+    const pt = (r, a) => {
+      const phi = (r / rings) * (Math.PI / 2);
+      const sy = Math.cos(phi), sr = Math.sin(phi);
+      return [cx + Math.cos(a) * sr * rx, cy + sy * ry, cz + Math.sin(a) * sr * rz];
+    };
+    for (let r = 0; r < rings; r++) {
+      for (let i = 0; i < segs; i++) {
+        const a0 = (i / segs) * TAU, a1 = ((i + 1) / segs) * TAU;
+        const j = 1 + (hash1(seed * 5.1 + r * 9.7 + i * 2.3) - 0.5) * 2 * jitter;
+        const base = shade(i % 2 ? colA : colB, j);
+        const cTop = shade(base, 1.12), cLow = shade(base, 0.86);
+        const p00 = pt(r, a0), p01 = pt(r, a1), p10 = pt(r + 1, a0), p11 = pt(r + 1, a1);
+        if (r === 0) {
+          this.tri(p00, p11, p10, cTop, cLow, cLow);
+        } else {
+          this.tri(p00, p01, p10, cTop, cTop, cLow);
+          this.tri(p01, p11, p10, cTop, cLow, cLow);
+        }
+      }
+    }
+  }
+}
+
+// Shadow-only builder: every vertex is projected along the sun direction onto
+// the ground plane, so any model can cast a shadow by drawing it here.
+class ShadowBuilder extends MeshBuilder {
+  constructor(floats = 20000) { super(floats); }
+  v(x, y, z) {
+    this.ensure(VERT_FLOATS);
+    const d = this.data; const i = this.n;
+    d[i] = x + SH_X * y; d[i + 1] = SHADOW_Y; d[i + 2] = z + SH_Z * y;
+    d[i + 3] = 0; d[i + 4] = 1; d[i + 5] = 0;
+    d[i + 6] = 0; d[i + 7] = 0; d[i + 8] = 0; d[i + 9] = 1;
+    this.n = i + VERT_FLOATS;
+  }
 }
 
 // ---------------------------------------------------------------------------
 // Static world → 3D mesh (built once)
 // ---------------------------------------------------------------------------
 function buildStaticWorld(world) {
-  const b = new MeshBuilder(400000);
-  // Open water around the island.
-  b.box(-1400, -8, -1400, 5000, -3, 5000, rgb('#0a2f38'), rgb('#0e3a44'));
+  const b = new MeshBuilder(1400000);
 
-  // Buildings: floors + walls (open roof, like the 2D view).
+  // Open sea around the island (not part of the ground shadow projection).
+  b.box(-1800, -12, -1800, 5600, -4, 5600, rgb('#08262f'), rgb('#0e3944'));
+  b.shadowStart = b.n;
+
+  // Buildings: floor + walls with plinth, body and top trim.
   for (const bld of world.buildings) {
     const st = BUILDING_STYLES[bld.type] || BUILDING_STYLES.house;
-    b.box(bld.x, 0.05, bld.y, bld.x + bld.w, 1.5, bld.y + bld.h, tint(st.floorA, 0.78), rgb(st.floorB));
+    b.box(bld.x, 0.05, bld.y, bld.x + bld.w, 1.6, bld.y + bld.h, tint(st.floorA, 0.72), rgb(st.floorB));
+    const trim = rgb(st.accent || '#b8583c');
     for (const w of bld.walls) {
-      b.box(w.x, 0, w.y, w.x + w.w, WALL_H, w.y + w.h, rgb(st.wall), rgb(st.wallTop));
+      // plinth
+      b.box(w.x - 1.6, 0, w.y - 1.6, w.x + w.w + 1.6, 7, w.y + w.h + 1.6, tint(st.wallDark, 0.92));
+      // wall body (slightly lighter toward the top via two bands)
+      b.box(w.x, 6, w.y, w.x + w.w, WALL_H * 0.55, w.y + w.h, tint(st.wall, 0.94));
+      b.box(w.x, WALL_H * 0.55, w.y, w.x + w.w, WALL_H, w.y + w.h, rgb(st.wall), tint(st.wall, 1.08));
+      // top cap trim
+      b.box(w.x - 2.2, WALL_H, w.y - 2.2, w.x + w.w + 2.2, WALL_H + 5, w.y + w.h + 2.2, rgb(st.wallTop), tint(st.wallTop, 1.06));
+      // accent stripe on long wall runs
+      const longX = w.w >= w.h;
+      const len = Math.max(w.w, w.h);
+      if (len > 110) {
+        if (longX) b.box(w.x + 8, WALL_H - 15, w.y - 1.1, w.x + w.w - 8, WALL_H - 10, w.y + w.h + 1.1, trim);
+        else b.box(w.x - 1.1, WALL_H - 15, w.y + 8, w.x + w.w + 1.1, WALL_H - 10, w.y + w.h - 8, trim);
+      }
     }
   }
 
   // Props.
   for (const pr of world.props) {
-    const hex = pr.kind === 'crates' ? '#9a7442'
-      : pr.kind === 'sandbag' ? '#a8976c'
-        : pr.kind === 'vehicle' ? (pr.color || '#525a5c')
-          : (pr.color || '#5b8a7a');
-    const h = pr.kind === 'container' ? 64 : pr.kind === 'crates' ? 42 : pr.kind === 'vehicle' ? 46 : 28;
-    b.box(pr.x, 0.6, pr.y, pr.x + pr.w, h, pr.y + pr.h, rgb(hex), tint(hex, 1.14));
-    if (pr.kind === 'vehicle') {
-      const along = pr.w >= pr.h;
-      const cw = along ? pr.w * 0.46 : pr.w * 0.8;
-      const ch = along ? pr.h * 0.8 : pr.h * 0.46;
-      b.box(
-        pr.x + (pr.w - cw) / 2, h, pr.y + (pr.h - ch) / 2,
-        pr.x + (pr.w + cw) / 2, h + 22, pr.y + (pr.h + ch) / 2,
-        tint(hex, 0.72), tint('#7fd6e4', 0.9),
-      );
+    const alongX = pr.w >= pr.h;
+    const L = alongX ? pr.w : pr.h;
+    const W = alongX ? pr.h : pr.w;
+    const bx = pr.x, bz = pr.y;
+    // local box: a = along length, b = across width
+    const lb = (a0, b0, a1, b1, y0, y1, col, top = col) => {
+      if (alongX) b.box(bx + a0, y0, bz + b0, bx + a1, y1, bz + b1, col, top);
+      else b.box(bx + b0, y0, bz + a0, bx + b1, y1, bz + a1, col, top);
+    };
+
+    if (pr.kind === 'container') {
+      const H = 64;
+      const hex = pr.color || '#b95a34';
+      const body = rgb(hex), dark = tint(hex, 0.62), light = tint(hex, 1.17);
+      lb(0, 0, L, W, 3, H, body, light);
+      // rails + skids
+      lb(0, -1.4, L, 1.8, H - 4, H + 2, light);
+      lb(0, W - 1.8, L, W + 1.4, H - 4, H + 2, light);
+      lb(0, -1.2, L, 1.6, 0, 5, dark);
+      lb(0, W - 1.6, L, W + 1.2, 0, 5, dark);
+      // corner posts
+      for (const [a, bb] of [[-1.6, -1.6], [L - 3, -1.6], [-1.6, W - 1.6], [L - 3, W - 1.6]]) {
+        lb(a, bb, a + 4.6, bb + 4.6, 0, H + 3, dark, light);
+      }
+      // corrugated ribs on both long sides
+      const n = Math.max(5, Math.round(L / 11));
+      for (let i = 1; i < n; i++) {
+        const a = (L * i) / n - 1.5;
+        lb(a, -1.7, a + 3, 0.8, 8, H - 6, dark);
+        lb(a, W - 0.8, a + 3, W + 1.7, 8, H - 6, dark);
+      }
     } else if (pr.kind === 'crates') {
-      b.box(pr.x + 5, h, pr.y + 5, pr.x + pr.w - 5, h + 3, pr.y + pr.h - 5, tint(hex, 1.35));
+      const hex = '#a47a45';
+      const wood = rgb(hex), light = tint(hex, 1.2), dark = tint(hex, 0.68);
+      // main stack: two crates side by side along the long axis
+      lb(0, 0, L * 0.52 - 2, W, 0.6, 30, wood, light);
+      lb(L * 0.52 + 2, 0, L, W, 0.6, 24, shade(wood, 0.9), light);
+      // slats + lids
+      lb(2, 1.5, L * 0.52 - 4, W - 1.5, 30, 32.4, light);
+      lb(L * 0.52 + 4, 1.5, L - 2, W - 1.5, 24, 26.4, light);
+      lb(L * 0.52 - 2, W * 0.3, L * 0.52 + 2, W * 0.7, 6, 30, dark);
+      if (W > 40) {
+        // small top crate
+        lb(L * 0.12, W * 0.2, L * 0.42, W * 0.8, 32.4, 46, wood, light);
+        lb(L * 0.15, W * 0.24, L * 0.39, W * 0.76, 46, 48, dark);
+      }
+    } else if (pr.kind === 'sandbag') {
+      const rows = 3;
+      const bagL = 28, bagH = 9.6, bagW = W * 0.56;
+      let seed = 5;
+      for (let r = 0; r < rows; r++) {
+        const y = r * bagH * 0.92;
+        const cnt = Math.max(2, Math.round(L / bagL));
+        const inset = r === 2 ? 8 : r * 2;
+        const span = L - inset * 2;
+        for (let i = 0; i < cnt; i++) {
+          const a0 = inset + (span * i) / cnt + (r % 2 ? 3 : 0);
+          const a1 = a0 + span / cnt - 2.5;
+          const jit = 0.9 + hash1(seed++) * 0.22;
+          const col = tint(PR_SAND_HEX, 0.86 * jit), topc = tint(PR_SAND_HEX, 1.12 * jit);
+          const off = W * 0.5 - bagW * 0.5;
+          if (a1 > a0 + 6) lb(a0, off + (hash1(seed) - 0.5) * 3, a1, off + bagW + (hash1(seed) - 0.5) * 3, y + 0.6, y + bagH, col, topc);
+        }
+      }
+    } else if (pr.kind === 'vehicle') {
+      const hex = pr.color || '#525a5c';
+      const body = rgb(hex), dark = tint(hex, 0.55), light = tint(hex, 1.2);
+      const wheelR = 12.5;
+      // chassis + body
+      lb(2, 2, L - 2, W - 2, 12, 24, dark);
+      lb(0, 0, L, W, 22, 40, body, light);
+      // hood (front lower) and cabin
+      lb(4, 3, L * 0.32, W - 3, 40, 43, shade(body, 0.92), light);
+      lb(L * 0.3, 4, L * 0.72, W - 4, 40, 60, body, light);
+      // windscreen + rear window
+      lb(L * 0.68, 6, L * 0.74, W - 6, 44, 57, tint('#0c181e', 1));
+      lb(L * 0.28, 6, L * 0.32, W - 6, 44, 57, tint('#0c181e', 1));
+      lb(L * 0.32, 3.5, L * 0.68, 6.5, 45, 56, tint('#0c181e', 1));
+      lb(L * 0.32, W - 6.5, L * 0.68, W - 3.5, 45, 56, tint('#0c181e', 1));
+      // bumpers + lights
+      lb(-2, 1, 2.5, W - 1, 14, 22, dark);
+      lb(L - 2.5, 1, L + 2, W - 1, 14, 22, dark);
+      lb(L - 1.5, 4, L + 1.2, 13, 26, 33, tint('#ffe9a8', 1));
+      lb(L - 1.5, W - 13, L + 1.2, W - 4, 26, 33, tint('#ffe9a8', 1));
+      lb(-1.2, 4, 1.5, 13, 26, 33, tint('#d8452f', 1));
+      lb(-1.2, W - 13, 1.5, W - 4, 26, 33, tint('#d8452f', 1));
+      // wheels
+      const wy = wheelR + 3;
+      const wpos = [[L * 0.18, -1], [L * 0.82, -1], [L * 0.18, W + 1], [L * 0.82, W + 1]];
+      for (const [wa, wb] of wpos) {
+        const cxp = alongX ? bx + wa : bx + wb;
+        const czp = alongX ? bz + wb : bz + wa;
+        const axis = alongX ? 'z' : 'x';
+        b.prismAxis(cxp, wy, czp, wheelR, 5.6, axis, 12, tint('#14191a', 1), tint('#0c1011', 1), tint('#1c2324', 1));
+        b.prismAxis(cxp, wy, czp, wheelR * 0.5, 6.4, axis, 8, tint('#48555a', 1), tint('#8b999c', 1));
+      }
+    } else {
+      // generic obstacle (wall segment, fence, stall…)
+      const hex = pr.color || '#5b8a7a';
+      lb(0, 0, L, W, 0.6, 28, rgb(hex), tint(hex, 1.16));
+      lb(0, 0, L, W, 28, 32, tint(hex, 1.24));
     }
   }
 
-  // Rocks.
+  // Rocks: clusters of faceted boulders.
   for (const r of world.rocks) {
     const rr = r.r;
-    b.box(r.x - rr * 1.05, 0, r.y - rr * 0.8, r.x + rr * 1.05, rr * 1.35, r.y + rr * 0.8, tint('#6f756b', 1.1), tint('#9aa194', 1.05));
-    b.box(r.x - rr * 0.78, rr * 0.2, r.y - rr * 0.95, r.x + rr * 0.78, rr * 1.75, r.y + rr * 0.62, tint('#7a8075', 1.1), tint('#a6ad9f', 1.05));
+    const seed = Math.floor(r.seed || r.x * 13 + r.y * 7) % 1000;
+    const top = tint('#a3aa9c', 1.02), bot = tint('#5c635c', 1.0);
+    b.sphereLow(r.x, rr * 0.5, r.y, rr * 1.04, rr * 0.86, rr * 0.84, 6, 3, top, bot, 0.09, seed);
+    const ox = (hash1(seed + 1) - 0.5) * rr * 1.2, oz = (hash1(seed + 2) - 0.5) * rr * 1.0;
+    b.sphereLow(r.x + ox, rr * 0.42, r.y + oz, rr * 0.68, rr * 0.66, rr * 0.62, 6, 3, tint('#9aa293', 1.04), tint('#545b54', 1), 0.1, seed + 11);
+    if (rr > 20) {
+      const ox2 = (hash1(seed + 3) - 0.5) * rr * 1.6, oz2 = (hash1(seed + 4) - 0.5) * rr * 1.4;
+      b.sphereLow(r.x + ox2, rr * 0.34, r.y + oz2, rr * 0.5, rr * 0.5, rr * 0.48, 5, 3, tint('#8e9688', 1.05), tint('#4d544e', 1), 0.1, seed + 23);
+    }
   }
 
-  // Trees: trunk + stacked low-poly canopy.
+  // Trees: tapered trunk + layered low-poly canopy (two silhouettes).
   for (const t of world.trees) {
     const tone = TREE_TONES[t.tone % TREE_TONES.length];
     const r = t.r;
-    b.box(t.x - 9, 0, t.y - 9, t.x + 9, 58, t.y + 9, tint('#5a4530', 1), tint('#6d563c', 1));
-    b.box(t.x - r * 0.84, 46, t.y - r * 0.84, t.x + r * 0.84, 84, t.y + r * 0.84, tint(tone[0], 1.5), tint(tone[1], 1.45));
-    b.box(t.x - r * 0.62, 84, t.y - r * 0.62, t.x + r * 0.62, 112, t.y + r * 0.62, tint(tone[1], 1.45), tint(tone[2], 1.4));
-    b.box(t.x - r * 0.34, 112, t.y - r * 0.34, t.x + r * 0.34, 136, t.y + r * 0.34, tint(tone[2], 1.45), tint(tone[2], 1.5));
+    const seed = Math.floor((t.seed || 1) * 100);
+    const style = ((t.tone || 0) + seed) % 3;
+    // trunk
+    b.prismY(t.x, t.y, 8.2, 5, 0, 50, 6, tint('#4d3a28', 1), tint('#6a5238', 1.08), null, seed * 0.7);
+    // root flare
+    b.prismY(t.x, t.y, 11, 8.2, 0, 9, 6, tint('#453323', 1), tint('#5a4530', 1), null, seed * 0.7);
+    if (style === 0) {
+      // layered conifer cones
+      const c0 = tint(tone[0], 1.35), c1 = tint(tone[1], 1.42), c2 = tint(tone[2], 1.5);
+      b.prismY(t.x, t.y, r * 1.02, r * 0.24, 44, 90, 8, c0, c1, null, seed);
+      b.prismY(t.x, t.y, r * 0.8, r * 0.18, 78, 118, 8, c1, c2, null, seed + 0.4);
+      b.prismY(t.x, t.y, r * 0.52, 0.5, 108, 142, 7, tint(tone[2], 1.56), tint(tone[2], 1.7), null, seed + 0.8);
+    } else if (style === 1) {
+      // broadleaf: stacked faceted blobs
+      const o1 = (hash1(seed) - 0.5) * r * 0.3, o2 = (hash1(seed + 3) - 0.5) * r * 0.3;
+      b.sphereLow(t.x + o1, 74, t.y + o2, r * 1.05, r * 0.82, r * 1.0, 8, 4, tint(tone[2], 1.52), tint(tone[0], 1.35), 0.1, seed);
+      b.sphereLow(t.x - o1 * 0.9, 92, t.y - o2, r * 0.78, r * 0.66, r * 0.76, 7, 4, tint(tone[2], 1.62), tint(tone[1], 1.42), 0.1, seed + 5);
+      b.sphereLow(t.x + o2 * 1.2, 60, t.y + o1, r * 0.7, r * 0.5, r * 0.68, 7, 3, tint(tone[1], 1.45), tint(tone[0], 1.3), 0.1, seed + 9);
+    } else {
+      // mixed: wide cone layers with offset tops
+      const c0 = tint(tone[0], 1.32), c1 = tint(tone[1], 1.44), c2 = tint(tone[2], 1.54);
+      b.prismY(t.x, t.y, r * 1.0, r * 0.55, 46, 88, 8, c0, c1, c1, seed);
+      b.prismY(t.x + r * 0.12, t.y - r * 0.08, r * 0.68, r * 0.2, 84, 128, 7, c1, c2, null, seed + 1.1);
+      b.sphereLow(t.x - r * 0.1, 112, t.y + r * 0.08, r * 0.34, r * 0.3, r * 0.34, 6, 3, tint(tone[2], 1.62), tint(tone[1], 1.46), 0.08, seed + 3);
+    }
   }
 
-  // Bushes.
+  // Bushes: small faceted clusters.
   for (const bu of world.bushes) {
     const tone = TREE_TONES[bu.tone % TREE_TONES.length];
     const r = bu.r;
-    b.box(bu.x - r, 0, bu.y - r * 0.8, bu.x + r, r * 1.05, bu.y + r * 0.8, tint(tone[1], 1.35), tint(tone[2], 1.4));
+    const seed = Math.floor((bu.seed || 1) * 100);
+    b.sphereLow(bu.x, r * 0.62, bu.y, r * 1.05, r * 0.82, r * 0.95, 7, 3, tint(tone[2], 1.5), tint(tone[0], 1.34), 0.1, seed);
+    const ox = (hash1(seed + 1) - 0.5) * r * 1.3, oz = (hash1(seed + 2) - 0.5) * r * 1.2;
+    b.sphereLow(bu.x + ox, r * 0.48, bu.y + oz, r * 0.66, r * 0.56, r * 0.62, 6, 3, tint(tone[2], 1.56), tint(tone[1], 1.4), 0.1, seed + 4);
   }
 
   return b;
 }
+const PR_SAND_HEX = '#ab9a70';
 
 // ---------------------------------------------------------------------------
 // Dynamic models
@@ -290,63 +601,149 @@ function buildStaticWorld(world) {
 function drawOperator(b, e, time, base, ghost) {
   const angle = e.angle || 0;
   const c = Math.cos(angle), s = Math.sin(angle);
-  const ph = time * ((e.speed || 0) > 275 ? 15 : 11) + (e.id || 0) * 1.9;
-  const stride = e.moving ? Math.sin(ph) * 6 : 0;
+  const spd = e.speed || 0;
+  const ph = time * (spd > 275 ? 15 : 11) + (e.id || 0) * 1.9;
+  const moving = !!e.moving;
+  const amp = moving ? (spd > 275 ? 0.8 : 0.62) : 0.05;
+  const sw = Math.sin(ph) * amp;
+  const bob = moving ? Math.abs(Math.cos(ph)) * 1.4 : 0;
   const clothHex = ghost ? '#2a7c8c' : (e.color || '#b9ab90');
   const accentHex = ghost ? '#5fe6ff' : (e.accent || '#f2eee1');
-  const alpha = ghost ? 0.82 : 1;
+  const alpha = ghost ? 0.84 : 1;
   const cloth = tint(clothHex, 1, alpha);
-  const clothDark = tint(clothHex, 0.6, alpha);
-  const clothMid = tint(clothHex, 0.82, alpha);
-  const vest = tint('#1d2a26', 1, alpha);
+  const clothDark = tint(clothHex, 0.62, alpha);
+  const clothMid = tint(clothHex, 0.84, alpha);
+  const vest = tint('#1c2925', 1, alpha);
+  const vestHi = tint('#2c3d37', 1, alpha);
   const accent = tint(accentHex, 1, alpha);
-  const dark = tint('#1e2623', 1, alpha);
-  const gun = tint('#1a201f', 1, alpha);
-  const gunTop = tint('#4d5a55', 1, alpha);
+  const dark = tint('#1d2522', 1, alpha);
+  const darkHi = tint('#2c3833', 1, alpha);
+  const gun = tint('#1a2120', 1, alpha);
+  const gunTop = tint('#4f5d58', 1, alpha);
   const skin = tint('#e3c093', 1, alpha);
-  const x = e.x, z = e.y;
+  const ex = e.x, ez = e.y;
 
-  // Legs (walk cycle strides them forward/back).
-  b.ebox(x, z, c, s, base, -6.2, 0, stride * 0.9, 8, 23, 10, dark);
-  b.ebox(x, z, c, s, base, 6.2, 0, -stride * 0.9, 8, 23, 10, dark);
-  // Torso + vest + backpack.
-  b.ebox(x, z, c, s, base, 0, 22, 0, 23, 23, 15, cloth, clothMid);
-  b.ebox(x, z, c, s, base, 0, 27, 0, 23.8, 12, 15.8, vest);
-  b.ebox(x, z, c, s, base, 0, 25, -11, 15, 18, 8, clothDark);
-  // Arms forward.
-  b.ebox(x, z, c, s, base, -11.5, 32, 8, 6.2, 8, 19, clothMid);
-  b.ebox(x, z, c, s, base, 11.5, 32, 8, 6.2, 8, 19, clothMid);
-  // Head + helmet (player gets a lime helmet).
-  b.ebox(x, z, c, s, base, 0, 45, 0, 13, 12, 13, skin);
-  const helm = (e.isPlayer && !ghost) ? tint('#d8ff3e', 1, alpha) : clothDark;
-  b.ebox(x, z, c, s, base, 0, 54.5, 0, 15, 5.5, 15, helm, helm);
-  // Gun.
-  const active = e.weapons ? e.weapons[e.active] : e.weapon;
-  const defId = active ? active.defId : 'pistol';
-  const len = Math.max(22, Math.min(64, gunLength(defId) * 0.78));
-  b.ebox(x, z, c, s, base, 3.5, 34, 15 + len / 2, 4.5, 7, len, gun, gunTop);
-  // Muzzle flash.
-  if (!ghost && e.muzzle > 0) {
-    b.ebox(x, z, c, s, base, 3.5, 34, 15 + len + 5, 9, 9, 12, tint('#ffe9a8', 1.4, 0.95));
+  const part = (cx, cy, cz, pitch, hx, hy, hz, col, topCol = col) =>
+    b.orientedBox(base, ex, ez, c, s, cx, cy, cz, pitch, hx, hy, hz, col, topCol);
+
+  // ---- legs: swing from the hip with a knee-ish boot -------------------------
+  for (const side of [-1, 1]) {
+    const p = sw * side;
+    const cp = Math.cos(p), sp = Math.sin(p);
+    const hipX = side * 6.1;
+    // leg box (centre 10.5 below hip along the pitched axis)
+    part(hipX, 24.5 - 10.5 * cp + bob, 10.5 * sp, p, 4.2, 10.5, 5.4, dark, darkHi);
+    // boot at the end of the leg
+    part(hipX, 24.5 - 21.6 * cp + 1.8 * sp + bob, 21.6 * sp + 1.8 * cp, p, 4.6, 2.7, 7.4, tint('#121817', 1, alpha), darkHi);
   }
-  // Ground markers: lime chevron for the player, turquoise ring for the duel ghost.
+
+  // ---- torso, vest with pouches, backpack ------------------------------------
+  const ty = bob;
+  part(0, 34.5 + ty, 0, 0, 11.6, 11.5, 7.6, cloth, clothMid);
+  part(0, 43.4 + ty, 0, 0, 13.2, 3.4, 8.4, clothMid, tint(clothHex, 0.96, alpha));
+  // plate carrier
+  part(0, 35.2 + ty, 0, 0, 12.4, 8.6, 8.3, vest, vestHi);
+  for (const px of [-7.4, 0, 7.4]) {
+    part(px, 31.4 + ty, 8.7, 0, 3.1, 3.4, 1.6, darkHi, darkHi);
+  }
+  part(0, 41.2 + ty, 8.5, 0, 9.6, 1.8, 1.2, accent, accent);
+  // backpack + roll
+  part(0, 36.2 + ty, -11.6, 0, 8.4, 9.2, 4.3, clothDark, clothMid);
+  part(0, 45.8 + ty, -11.4, 0, 8.2, 2.2, 4.0, clothMid, clothMid);
+  part(-7.8, 36.2 + ty, -11.8, 0, 1.2, 8.4, 4.4, dark);
+  part(7.8, 36.2 + ty, -11.8, 0, 1.2, 8.4, 4.4, dark);
+
+  // ---- head, face cover, helmet ----------------------------------------------
+  part(0, 51.2 + ty, 0.4, 0, 6.0, 5.6, 6.0, skin, tint('#f0d0a6', 1, alpha));
+  part(0, 56.0 + ty, 0.2, 0, 6.4, 2.4, 6.4, dark, darkHi);
+  part(0, 52.4 + ty, 5.9, 0, 4.4, 1.35, 1.0, tint('#101617', 1, alpha));
+  // neck
+  part(0, 46.6 + ty, 0.4, 0, 4.0, 2.6, 4.0, dark);
+  const helmMain = (e.isPlayer && !ghost) ? tint('#d8ff3e', 1, alpha) : ((e.id || 0) % 3 === 0 ? tint(accentHex, 0.9, alpha) : clothDark);
+  const helmTop = shade(helmMain, 1.14, alpha), helmDark = shade(helmMain, 0.72, alpha);
+  part(0, 58.2 + ty, 0.4, 0, 7.5, 2.8, 7.5, helmMain, helmTop);
+  part(0, 60.6 + ty, 0.4, 0, 5.2, 1.5, 5.2, helmTop, helmTop);
+  part(0, 57.2 + ty, 7.0, 0, 6.2, 0.9, 2.4, helmDark, helmTop);
+  part(-7.5, 57.8 + ty, 0.4, 0, 1.0, 2.0, 3.2, helmDark);
+  part(7.5, 57.8 + ty, 0.4, 0, 1.0, 2.0, 3.2, helmDark);
+
+  // ---- arms reaching forward to the gun --------------------------------------
+  for (const side of [-1, 1]) {
+    const sx = side * 12.6;
+    const ap = 1.05;
+    const ca = Math.cos(ap), sa = Math.sin(ap);
+    // upper arm (from the shoulder, 8.4 long)
+    part(sx, 42.6 + ty - 8.4 * ca, 8.4 * sa, ap, 3.0, 8.8, 3.4, clothMid, cloth);
+    // forearm reaching further forward
+    const fp = 1.3, cf = Math.cos(fp), sf = Math.sin(fp);
+    part(side * 11.6, 42.6 + ty - 15.2 * cf + 2.0 * sf, 15.2 * sf + 2.0 * cf, fp, 2.9, 7.2, 3.0, cloth, clothMid);
+    // glove
+    part(side * 8.6, 35.4 + ty, 20.6, 0, 3.0, 3.0, 3.4, dark, darkHi);
+  }
+
+  // ---- gun -------------------------------------------------------------------
+  const active = e.weapons ? e.weapons[e.active] : e.weapon;
+  const defId = active && active.defId ? active.defId : 'pistol';
+  const len = Math.max(22, Math.min(64, gunLength(defId) * 0.78));
+  const gy = 34.6 + ty;
+  part(3.2, gy, 13.5 + len / 2, 0, 2.3, 3.5, len / 2, gun, gunTop);
+  part(3.2, gy - 0.3, 11.2, 0, 1.9, 2.8, 3.6, shade(gun, 0.85, alpha), gun);
+  part(3.2, gy + 1.5, 13.5 + len + 3.2, 0, 1.1, 1.1, 4.6, gunTop, gunTop);
+  part(3.2, gy - 5.2, 15.6, 0, 1.6, 4.4, 2.3, gunTop, gun);
+  part(3.2, gy + 4.4, 13.5 + len * 0.42, 0, 1.2, 1.4, 2.4, dark);
+  part(3.2, gy + 2.2, 13.5 + len * 0.9, 0, 1.8, 1.0, 2.6, accent, accent);
+  // muzzle flash: hot core + soft flare
+  if (!ghost && e.muzzle > 0) {
+    const mz = 13.5 + len + 9;
+    part(3.2, gy + 1.5, mz, 0, 3.4, 3.4, 4.2, tint('#fff1c2', 1.7, 0.95));
+    part(3.2, gy + 1.5, mz + 2, 0.78, 6.4, 1.6, 1.6, tint('#ffd67a', 1.4, 0.7));
+    part(3.2, gy + 1.5, mz + 2, -0.78, 6.4, 1.6, 1.6, tint('#ffd67a', 1.4, 0.7));
+  }
+
+  // ---- ground markers + player tag --------------------------------------------
   if (ghost) {
-    b.ring(x, z, 22, 27, 0.9, 16, rgba('#5fe6ff', 0.55));
+    b.ring(ex, ez, 22, 27, 0.9, 20, rgba('#5fe6ff', 0.6));
+    b.ring(ex, ez, 29, 31, 0.9, 20, rgba('#5fe6ff', 0.25));
   } else if (e.isPlayer) {
-    b.ring(x, z, 23, 28, base + 1.1, 16, rgba('#d8ff3e', 0.55));
-    b.ebox(x, z, c, s, base, 0, 0.4, 32, 10, 1, 8, accent);
+    b.ring(ex, ez, 23, 28, base + 1.2, 22, rgba('#d8ff3e', 0.6));
+    b.ring(ex, ez, 30, 32, base + 1.2, 22, rgba('#d8ff3e', 0.22));
+    // forward chevron on the ground
+    b.ebox(ex, ez, c, s, base, 0, 0.5, 34, 9, 1.1, 7, accent);
+    // floating tag above the helmet
+    b.ebox(ex, ez, c, s, base, 0, 72 + Math.sin(time * 3 + (e.id || 0)) * 2, 0, 4.4, 1.4, 4.4, tint('#d8ff3e', 1.6, 0.9));
   }
 }
 
-function drawParachute(b, x, z, alt) {
-  const y = alt + 70;
-  b.box(x - 44, y, z - 30, x + 44, y + 10, z + 30, tint('#ffb52e', 1), tint('#ffd27a', 1));
-  b.box(x - 44.5, y + 3, z - 14, x + 44.5, y + 7, z + 14, tint('#f2eee1', 1));
-  // Suspension lines (thin boxes).
-  b.box(x - 20, alt + 58, z - 13, x - 18, y, z - 11, tint('#d9d4c4', 1, 0.8));
-  b.box(x + 18, alt + 58, z - 13, x + 20, y, z - 11, tint('#d9d4c4', 1, 0.8));
-  b.box(x - 20, alt + 58, z + 11, x - 18, y, z + 13, tint('#d9d4c4', 1, 0.8));
-  b.box(x + 18, alt + 58, z + 11, x + 20, y, z + 13, tint('#d9d4c4', 1, 0.8));
+function drawCanopy(b, x, y, z, rx, ry, rz, vertical) {
+  if (vertical) {
+    // player parachute: rings rather than an ellipsoid look, canopy overhead
+    b.domeLow(x, y, z, rx, ry, rz, 12, 3, tint('#ffb52e', 1), tint('#f2eee1', 1), 0.05, 3);
+    b.prismY(x, z, rx * 0.12, rx * 0.5, y + ry - 2, y + ry + 1.5, 10, tint('#ffd27a', 1), tint('#ffb52e', 1), tint('#ffd27a', 1));
+  } else {
+    b.domeLow(x, y, z, rx, ry, rz, 12, 3, tint('#ffb52e', 1), tint('#f2eee1', 1), 0.05, 4);
+    b.prismY(x, z, rx * 0.1, rx * 0.46, y + ry - 1, y + ry + 2, 10, tint('#ffd27a', 1), tint('#ffb52e', 1), tint('#ffd27a', 1));
+  }
+}
+
+function drawParachute(b, x, z, alt, time) {
+  const y = alt + 84;
+  // shimmering cloth: gentle sway of the canopy
+  const sway = Math.sin(time * 1.6) * 3;
+  drawCanopy(b, x + sway * 0.4, y, z, 46, 21, 32, true);
+  // suspension lines from the canopy rim to the shoulders
+  const line = tint('#d9d4c4', 1, 0.85);
+  for (const [ox, oz] of [[-30, -18], [30, -18], [-30, 18], [30, 18]]) {
+    b.ebox(x, z, 1, 0, alt, ox * 0.32, 54, oz * 0.3, 1.4, 1.4, 1.4, line);
+    // thin slanted lines via short segments
+    const segs = 3;
+    for (let i = 0; i < segs; i++) {
+      const t = (i + 0.5) / segs;
+      const px = x + sway * 0.4 * t + ox * (1 - t * 0.65);
+      const py = alt + 54 + (y - alt - 54) * t;
+      const pz = z + oz * (1 - t * 0.65);
+      b.box(px - 0.8, py - 4, pz - 0.8, px + 0.8, py + 4, pz + 0.8, line);
+    }
+  }
 }
 
 function drawLoot(b, game, time, near) {
@@ -357,23 +754,45 @@ function drawLoot(b, game, time, near) {
     if (item.type === 'weapon') {
       const rarity = RARITIES[(item.weapon && item.weapon.tier) || 0] || RARITIES[0];
       const col = rgba(rarity.color, 0.96);
-      b.ring(x, z, 17, 24, 0.8, 14, rgba(rarity.color, 0.32));
-      b.box(x - 15, 2, z - 3, x + 15, 8, z + 3, tint('#232b29', 1), tint('#3f4c48', 1));
-      b.box(x - 7, 30 + bob, z - 7, x + 7, 44 + bob, z + 7, col, col);
-      b.box(x - 1.6, 0, z - 1.6, x + 1.6, 62, z + 1.6, rgba(rarity.color, 0.2));
+      b.ring(x, z, 16, 24, 0.8, 18, rgba(rarity.color, 0.34));
+      b.ring(x, z, 26, 28, 0.8, 18, rgba(rarity.color, 0.2));
+      b.band(x, z, 19, 0.6, 40 + bob * 2, 10, rgba(rarity.color, 0.16), rgba(rarity.color, 0.0));
+      // small floating weapon model
+      const ang = time * 0.85 + item.phase;
+      const lc = Math.cos(ang), ls = Math.sin(ang);
+      const defId = item.weapon && item.weapon.defId ? item.weapon.defId : 'pistol';
+      const len = Math.max(20, Math.min(54, gunLength(defId) * 0.64));
+      const by = 32 + bob;
+      const body = tint('#1d2527', 1), top = tint('#3d4c4a', 1);
+      b.ebox(x, z, lc, ls, by, 0, 0, -len * 0.12, 4.6, 6.4, len, body, top);
+      b.ebox(x, z, lc, ls, by, 0, 1.2, len * 0.56, 2.0, 2.0, len * 0.5, top, top);
+      b.ebox(x, z, lc, ls, by, 0, -5.2, -len * 0.04, 3.0, 6.8, 3.0, top, body);
+      b.ebox(x, z, lc, ls, by, 0, 3.6, len * 0.12, 2.6, 1.2, len * 0.52, col, col);
+      b.ebox(x, z, lc, ls, by, 0, 5.4, len * 0.2, 1.6, 1.6, 3.0, top, top);
     } else if (item.type === 'ammo') {
       const am = AMMO_TYPES[item.ammoType] || AMMO_TYPES.light;
-      b.box(x - 9, 3 + bob, z - 9, x + 9, 13 + bob, z + 9, rgba(am.color, 0.96), rgba(am.color, 1));
-      b.ring(x, z, 10, 15, 0.7, 10, rgba(am.color, 0.3));
+      const col = rgba(am.color, 0.96);
+      const y = 3 + bob;
+      b.box(x - 10, y, z - 7, x + 10, y + 10, z + 7, shade(col, 0.8), shade(col, 1.05));
+      b.box(x - 10, y + 4, z - 7.4, x + 10, y + 7, z + 7.4, tint('#20282a', 1));
+      for (let i = -1; i <= 1; i++) {
+        b.box(x + i * 5.6 - 1.3, y + 10, z - 1.3, x + i * 5.6 + 1.3, y + 15, z + 1.3, tint('#ffd27a', 1), tint('#fff0c4', 1.05));
+      }
+      b.ring(x, z, 11, 16, 0.7, 12, rgba(am.color, 0.32));
     } else if (item.type === 'med') {
-      b.box(x - 8, 3 + bob, z - 8, x + 8, 16 + bob, z + 8, tint('#eef2e9', 1), tint('#ffffff', 1));
-      b.box(x - 5.5, 16 + bob, z - 1.6, x + 5.5, 17.4 + bob, z + 1.6, tint('#37a86b', 1));
-      b.box(x - 1.6, 16 + bob, z - 5.5, x + 1.6, 17.4 + bob, z + 5.5, tint('#37a86b', 1));
-      b.ring(x, z, 10, 15, 0.7, 10, rgba('#6fe3a1', 0.3));
+      const y = 3 + bob;
+      b.box(x - 9, y, z - 8, x + 9, y + 13, z + 8, tint('#e9efe6', 1), tint('#ffffff', 1.02));
+      b.box(x - 9.4, y + 9, z - 8.4, x + 9.4, y + 12, z + 8.4, tint('#c9d3c7', 1));
+      b.box(x - 5.5, y + 13, z - 1.7, x + 5.5, y + 14.4, z + 1.7, tint('#2f9c62', 1));
+      b.box(x - 1.7, y + 13, z - 5.5, x + 1.7, y + 14.4, z + 5.5, tint('#2f9c62', 1));
+      b.ring(x, z, 11, 16, 0.7, 12, rgba('#6fe3a1', 0.32));
     } else if (item.type === 'plate') {
-      b.box(x - 8, 3 + bob, z - 8, x + 8, 17 + bob, z + 8, tint('#e8f0f7', 1), tint('#ffffff', 1));
-      b.box(x - 5.5, 15 + bob, z - 1.8, x + 5.5, 18.6 + bob, z + 1.8, tint('#4b90d6', 1));
-      b.ring(x, z, 10, 15, 0.7, 10, rgba('#6cb8ff', 0.3));
+      const y = 3 + bob;
+      b.box(x - 8.5, y, z - 8.5, x + 8.5, y + 13, z + 8.5, tint('#283b4c', 1), tint('#3f5d76', 1));
+      b.box(x - 9, y + 2, z - 5.6, x - 7.6, y + 11, z + 5.6, tint('#6cb8ff', 1));
+      b.box(x + 7.6, y + 2, z - 5.6, x + 9, y + 11, z + 5.6, tint('#6cb8ff', 1));
+      b.box(x - 5.6, y + 13, z - 1.8, x + 5.6, y + 15, z + 1.8, tint('#4b90d6', 1), tint('#8fd0ff', 1));
+      b.ring(x, z, 11, 16, 0.7, 12, rgba('#6cb8ff', 0.34));
     }
   }
 }
@@ -384,19 +803,48 @@ function drawAirdrop(b, game, time, near) {
   const x = air.x, z = air.y;
   if (!air.opened) {
     const alt = air.landed ? 0 : Math.max(0, air.drop / air.total) * 460;
-    b.box(x - 23, alt, z - 23, x + 23, alt + 32, z + 23, tint('#a86b2a', 1), tint('#ffb52e', 1));
-    b.box(x - 23.6, alt + 9, z - 23.6, x + 23.6, alt + 15, z + 23.6, tint('#ffb52e', 1));
+    const y = alt;
+    const crate = tint('#b3732e', 1), crateTop = tint('#e6a13a', 1.05), dark = tint('#5e3f1c', 1);
+    // crate body
+    b.box(x - 23, y + 2, z - 23, x + 23, y + 34, z + 23, crate, crateTop);
+    // straps
+    b.box(x - 24, y + 2, z - 6, x + 24, y + 36, z + 6, dark);
+    b.box(x - 6, y + 2, z - 24, x + 6, y + 36, z + 24, dark);
+    b.box(x - 24, y + 14, z - 24, x + 24, y + 20, z + 24, tint('#ffb52e', 1));
+    // corner caps
+    for (const [ox, oz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      b.box(x + ox * 23 - 3.4, y + 31, z + oz * 23 - 3.4, x + ox * 23 + 3.4, y + 36.4, z + oz * 23 + 3.4, tint('#8b9598', 1), tint('#c3cccd', 1));
+    }
+    // blinking beacon
+    const blink = 0.55 + 0.45 * Math.sin(time * 5.2);
+    b.box(x - 3, y + 34, z - 3, x + 3, y + 39, z + 3, tint('#ffd27a', 1.2 + blink * 0.5, 0.65 + blink * 0.35));
     if (!air.landed) {
-      const py = alt + 88;
-      b.box(x - 46, py, z - 30, x + 46, py + 10, z + 30, tint('#e9e4d2', 1), tint('#f6f2e6', 1));
-      b.box(x - 46.5, py + 3, z - 14, x + 46.5, py + 7, z + 14, tint('#ffb52e', 1));
-      b.ring(x, z, 52, 60, 1.1, 20, rgba('#ffb52e', 0.4 + 0.25 * Math.sin(time * 3.2)));
+      // canopy dome + ropes
+      const py = y + 92;
+      drawCanopy(b, x, py, z, 50, 24, 34, false);
+      const line = tint('#e3dcc8', 1, 0.82);
+      for (const [ox, oz] of [[-34, -20], [34, -20], [-34, 20], [34, 20]]) {
+        const segs = 4;
+        for (let i = 0; i < segs; i++) {
+          const t = (i + 0.5) / segs;
+          const px = x + ox * (1 - t * 0.55);
+          const pz = z + oz * (1 - t * 0.55);
+          const pyy = py + (y + 34 - py) * t;
+          b.box(px - 0.9, pyy - 4.4, pz - 0.9, px + 0.9, pyy + 4.4, pz + 0.9, line);
+        }
+      }
+      b.ring(x, z, 52, 60, 1.1, 22, rgba('#ffb52e', 0.34 + 0.2 * Math.sin(time * 3.2)));
     } else {
       const pulse = 0.5 + 0.5 * Math.sin(time * 3.2);
-      b.ring(x, z, 36, 48, 0.9, 18, rgba('#ffb52e', 0.25 + pulse * 0.3));
+      b.ring(x, z, 36, 48, 0.9, 20, rgba('#ffb52e', 0.25 + pulse * 0.3));
+      b.ring(x, z, 52, 56, 0.9, 20, rgba('#ffb52e', 0.14 + pulse * 0.14));
+      // smoke flare
+      b.band(x, z, 6, 40, 96 + pulse * 18, 8, rgba('#ffb52e', 0.26), rgba('#ffb52e', 0.0));
     }
   } else {
-    b.box(x - 21, 0, z - 21, x + 21, 10, z + 21, tint('#6c4e26', 1), tint('#8a6530', 1));
+    // opened crate: lid flipped open
+    b.box(x - 21, 0, z - 21, x + 21, 10, z + 21, tint('#5c421f', 1), tint('#8a6530', 1));
+    b.box(x - 22, 10, z - 22, x + 22, 12.4, z - 14, tint('#6c4e26', 1), tint('#a67a3c', 1));
   }
 }
 
@@ -406,17 +854,26 @@ function drawBullets(b, game, near) {
     const st = bl.stats || {};
     const longShot = st.id === 'sniper' || st.id === 'dmr';
     const len = st.id === 'sniper' ? 58 : st.id === 'dmr' ? 48 : st.type === 'shotgun' ? 20 : 34;
-    const col = rgba(bl.isPlayer ? '#ffe49a' : '#ff9a68', 0.95);
-    const glow = rgba(bl.isPlayer ? '#ffe49a' : '#ff8a5a', 0.22);
-    const w = longShot ? 3.4 : 2.6;
-    b.ebox(bl.x, bl.y, bl.dx, bl.dy, 0, 0, 30, -len / 2, w, w, len, col, col);
-    b.ebox(bl.x, bl.y, bl.dx, bl.dy, 0, 0, 30, -len * 1.15, w * 2.4, w * 2.4, len * 2.3, glow, glow);
+    const col = rgba(bl.isPlayer ? '#ffe49a' : '#ff9a68', 0.96);
+    const glow = rgba(bl.isPlayer ? '#ffe49a' : '#ff8a5a', 0.2);
+    const w = longShot ? 3.2 : 2.4;
+    // tail glow + bright core
+    b.ebox(bl.x, bl.y, bl.dx, bl.dy, 0, 0, 30, -len * 0.9, w * 2.4, w * 2.4, len * 1.8, glow, glow);
+    b.ebox(bl.x, bl.y, bl.dx, bl.dy, 0, 0, 30, -len * 0.45, w, w, len, col, col);
+    if (longShot) b.ebox(bl.x, bl.y, bl.dx, bl.dy, 0, 0, 30, -len * 0.95, w * 1.4, w * 1.4, len * 0.5, col, col);
   }
 }
 
 // ---------------------------------------------------------------------------
-// Renderer
+// Shaders
 // ---------------------------------------------------------------------------
+const PRECISION = `
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif`;
+
 const FLAT_VS = `
 attribute vec3 aPos;
 attribute vec3 aNormal;
@@ -426,25 +883,39 @@ uniform vec3 uCamPos;
 varying vec3 vNormal;
 varying vec4 vColor;
 varying float vDist;
+varying vec3 vWorld;
 void main() {
   gl_Position = uVP * vec4(aPos, 1.0);
   vNormal = aNormal;
   vColor = aColor;
+  vWorld = aPos;
   vDist = distance(aPos, uCamPos);
 }`;
 
-const FLAT_FS = `
-precision mediump float;
+const FLAT_FS = `${PRECISION}
 varying vec3 vNormal;
 varying vec4 vColor;
 varying float vDist;
+varying vec3 vWorld;
+uniform vec3 uCamPos;
 uniform vec3 uLightDir;
+uniform vec3 uSunCol;
+uniform vec3 uSkyAmb;
+uniform vec3 uGroundAmb;
+uniform vec3 uFogCol;
 void main() {
-  float d = max(dot(normalize(vNormal), uLightDir), 0.0);
-  float l = 0.66 + 0.5 * d;
-  vec3 col = vColor.rgb * l;
-  float fog = smoothstep(750.0, 2100.0, vDist) * 0.65;
-  col = mix(col, vec3(0.035, 0.085, 0.095), fog);
+  vec3 n = normalize(vNormal);
+  float ndl = dot(n, uLightDir);
+  float wrap = clamp((ndl + 0.28) / 1.28, 0.0, 1.0);
+  vec3 light = uGroundAmb + uSkyAmb * (0.55 + 0.45 * n.y) + uSunCol * wrap;
+  vec3 V = normalize(uCamPos - vWorld);
+  vec3 H = normalize(V + uLightDir);
+  float spec = pow(max(dot(n, H), 0.0), 36.0) * 0.16 * max(ndl, 0.0);
+  float rim = pow(1.0 - max(dot(n, V), 0.0), 2.6) * 0.14;
+  vec3 col = vColor.rgb * light + uSunCol * spec + vec3(0.55, 0.82, 0.86) * rim * vColor.rgb;
+  col = col / (col + 0.85) * 1.6;
+  float fog = smoothstep(420.0, 2300.0, vDist) * 0.86;
+  col = mix(col, uFogCol, fog);
   gl_FragColor = vec4(col, vColor.a);
 }`;
 
@@ -461,16 +932,31 @@ void main() {
   vDist = distance(aPos, uCamPos);
 }`;
 
-const TEX_FS = `
-precision mediump float;
+const TEX_FS = `${PRECISION}
 varying vec2 vUV;
 varying float vDist;
 uniform sampler2D uTex;
+uniform vec3 uFogCol;
 void main() {
   vec3 col = texture2D(uTex, vUV).rgb;
-  float fog = smoothstep(1300.0, 2600.0, vDist) * 0.5;
-  col = mix(col, vec3(0.035, 0.085, 0.095), fog);
+  float lum = dot(col, vec3(0.299, 0.587, 0.114));
+  col = mix(vec3(lum), col, 1.3) * vec3(1.04, 1.02, 0.88);
+  float fog = smoothstep(520.0, 2500.0, vDist) * 0.8;
+  col = mix(col, uFogCol, fog);
   gl_FragColor = vec4(col, 1.0);
+}`;
+
+const SHADOW_VS = `
+attribute vec3 aPos;
+uniform mat4 uVP;
+void main() {
+  gl_Position = uVP * vec4(aPos, 1.0);
+}`;
+
+const SHADOW_FS = `${PRECISION}
+uniform vec4 uColor;
+void main() {
+  gl_FragColor = uColor;
 }`;
 
 function compile(gl, type, src) {
@@ -503,28 +989,36 @@ function linkProgram(gl, vsSrc, fsSrc, attribs, uniforms) {
   return out;
 }
 
+// ---------------------------------------------------------------------------
+// Renderer
+// ---------------------------------------------------------------------------
 export class Renderer3D {
   constructor(canvas, terrain, world) {
     if (!canvas) throw new Error('3D canvas missing');
-    const opts = { antialias: true, alpha: false, depth: true };
-    const gl = canvas.getContext('webgl2', opts) || canvas.getContext('webgl', opts);
+    const opts = { antialias: true, alpha: false, depth: true, stencil: true, powerPreference: 'high-performance' };
+    const gl = canvas.getContext('webgl2', opts) || canvas.getContext('webgl', opts)
+      || canvas.getContext('webgl', { antialias: true, alpha: false, depth: true, stencil: true });
     if (!gl) throw new Error('WebGL unavailable');
     this.gl = gl;
     this.canvas = canvas;
     this.world = world;
     this.isGL2 = typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext;
+    this.hasStencil = (gl.getContextAttributes() || {}).stencil !== false;
     this.w = 0; this.h = 0; this.dpr = 1;
-    this.dprCap = 1.5; this.dprScale = 1; this.quality = 'high';
+    this.dprCap = 2; this.dprScale = 1; this.quality = 'high';
     this._proj = new Float32Array(16);
     this._view = new Float32Array(16);
     this._vp = new Float32Array(16);
     this._invVP = new Float32Array(16);
     this._camReady = false;
-    this.dyn = new MeshBuilder(200000);
-    this.fx = new MeshBuilder(8000);
+    this.dyn = new MeshBuilder(260000);
+    this.fx = new MeshBuilder(12000);
+    this.shadowDyn = new ShadowBuilder(120000);
 
-    this.flat = linkProgram(gl, FLAT_VS, FLAT_FS, ['aPos', 'aNormal', 'aColor'], ['uVP', 'uCamPos', 'uLightDir']);
-    this.texProg = linkProgram(gl, TEX_VS, TEX_FS, ['aPos', 'aUV'], ['uVP', 'uCamPos', 'uTex']);
+    this.flat = linkProgram(gl, FLAT_VS, FLAT_FS, ['aPos', 'aNormal', 'aColor'],
+      ['uVP', 'uCamPos', 'uLightDir', 'uSunCol', 'uSkyAmb', 'uGroundAmb', 'uFogCol']);
+    this.texProg = linkProgram(gl, TEX_VS, TEX_FS, ['aPos', 'aUV'], ['uVP', 'uCamPos', 'uTex', 'uFogCol']);
+    this.shadowProg = linkProgram(gl, SHADOW_VS, SHADOW_FS, ['aPos'], ['uVP', 'uColor']);
 
     // Terrain texture (the same baked map the 2D view uses).
     this.tex = gl.createTexture();
@@ -556,24 +1050,41 @@ export class Renderer3D {
     gl.bindBuffer(gl.ARRAY_BUFFER, this.terrainVbo);
     gl.bufferData(gl.ARRAY_BUFFER, this.terrainVerts, gl.STATIC_DRAW);
 
-    // Static world mesh.
+    // Static world mesh + its ground shadow projection.
     const stat = buildStaticWorld(world);
     this.staticVerts = stat.n;
     this.staticVbo = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, this.staticVbo);
     gl.bufferData(gl.ARRAY_BUFFER, stat.data.subarray(0, stat.n), gl.STATIC_DRAW);
 
-    // Dynamic buffer (uploaded every frame).
+    const shStat = new ShadowBuilder(stat.n);
+    for (let i = stat.shadowStart || 0; i + VERT_FLOATS <= stat.n; i += VERT_FLOATS) {
+      shStat.v(stat.data[i], stat.data[i + 1], stat.data[i + 2]);
+    }
+    this.shadowStaticVerts = shStat.n;
+    this.shadowStaticVbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.shadowStaticVbo);
+    gl.bufferData(gl.ARRAY_BUFFER, shStat.data.subarray(0, shStat.n), gl.STATIC_DRAW);
+
+    // Dynamic buffers (uploaded every frame).
     this.dynVbo = gl.createBuffer();
-    this.dynCap = 0;
     gl.bindBuffer(gl.ARRAY_BUFFER, this.dynVbo);
     gl.bufferData(gl.ARRAY_BUFFER, this.dyn.data.byteLength, gl.DYNAMIC_DRAW);
     this.dynCap = this.dyn.data.byteLength;
 
+    this.shadowDynVbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.shadowDynVbo);
+    gl.bufferData(gl.ARRAY_BUFFER, this.shadowDyn.data.byteLength, gl.DYNAMIC_DRAW);
+    this.shadowCap = this.shadowDyn.data.byteLength;
+
+    // Fullscreen triangle for the sky and the shadow overlay.
+    this.screenVbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.screenVbo);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LEQUAL);
     gl.disable(gl.CULL_FACE);
-    gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
   }
 
@@ -625,25 +1136,30 @@ export class Renderer3D {
 
   render(game, time) {
     const gl = this.gl;
-    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
-    gl.clearColor(0.025, 0.075, 0.09, 1);
-    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    const cw = this.canvas.width, chh = this.canvas.height;
+    gl.viewport(0, 0, cw, chh);
+    gl.clearColor(0.10, 0.20, 0.23, 1);
+    gl.stencilMask(0xFF);
+    gl.colorMask(true, true, true, true);
+    gl.depthMask(true);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
     if (!game || !game.player) return;
-    const w = this.w || this.canvas.width || 1280;
-    const h = this.h || this.canvas.height || 720;
+    const w = this.w || cw || 1280;
+    const h = this.h || chh || 720;
     if (!this.w) this.resize(w, h);
+    const low = this.quality === 'low';
 
-    // ---- camera: north-up tilted chase camera --------------------------------
+    // ---- camera: closer north-up tilted chase camera ---------------------------
     const p = game.player;
     const cam = game.camera || { shake: 0 };
     const aspect = Math.max(0.35, w / h);
     const dropMode = game.phase === 'drop';
     const dropT = game._dropT || 0;
     const alt = dropMode ? Math.pow(1 - dropT, 2) * 420 : 0;
-    const fov = (p.ads ? 42 : 54) * Math.PI / 180;
-    const dist = 720 * Math.max(1, 0.95 / aspect) * (p.ads ? 0.94 : 1);
-    const pitch = 57 * Math.PI / 180;
-    const tx = p.x, ty = 26 + alt * 0.55, tz = p.y - 36;
+    const fov = (p.ads ? 40 : 52) * Math.PI / 180;
+    const dist = 430 * Math.max(1, 0.95 / aspect) * (p.ads ? 0.84 : 1);
+    const pitch = 55 * Math.PI / 180;
+    const tx = p.x, ty = 30 + alt * 0.55, tz = p.y - 24;
     const shake = cam.shake || 0;
     let shx = 0, shy = 0, shz = 0;
     if (shake > 0.01) {
@@ -652,21 +1168,27 @@ export class Renderer3D {
       shz = (Math.random() - 0.5) * shake * 18;
     }
     const eyeX = tx + shx;
-    const eyeY = ty + dist * Math.sin(pitch);
-    const eyeZ = tz + dist * Math.cos(pitch);
+    const eyeY = ty + dist * Math.sin(pitch) + shy;
+    const eyeZ = tz + dist * Math.cos(pitch) + shz;
     const proj = this._proj, view = this._view, vp = this._vp;
-    perspective(proj, fov, aspect, 10, 6500);
-    lookAt(view, eyeX, eyeY + shy, eyeZ, tx, ty, tz, 0, 1, 0);
+    perspective(proj, fov, aspect, 6, 6500);
+    lookAt(view, eyeX, eyeY, eyeZ, tx, ty, tz, 0, 1, 0);
     multiply(vp, proj, view);
     invert(this._invVP, vp);
     this._camReady = true;
 
-    // ---- terrain -------------------------------------------------------------
+    gl.disable(gl.BLEND);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthMask(true);
+    gl.disable(gl.STENCIL_TEST);
+
+    // ---- terrain -------------------------------------------------------------------
     {
       const tp = this.texProg;
       gl.useProgram(tp.prog);
       gl.uniformMatrix4fv(tp.u.uVP, false, vp);
       gl.uniform3f(tp.u.uCamPos, eyeX, eyeY, eyeZ);
+      gl.uniform3f(tp.u.uFogCol, FOG_COLOR[0], FOG_COLOR[1], FOG_COLOR[2]);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, this.tex);
       gl.uniform1i(tp.u.uTex, 0);
@@ -678,12 +1200,16 @@ export class Renderer3D {
       gl.drawArrays(gl.TRIANGLES, 0, 6);
     }
 
-    // ---- static world --------------------------------------------------------
+    // ---- flat lighting program -----------------------------------------------------
     const fp = this.flat;
     gl.useProgram(fp.prog);
     gl.uniformMatrix4fv(fp.u.uVP, false, vp);
     gl.uniform3f(fp.u.uCamPos, eyeX, eyeY, eyeZ);
     gl.uniform3f(fp.u.uLightDir, LIGHT[0], LIGHT[1], LIGHT[2]);
+    gl.uniform3f(fp.u.uSunCol, SUN_COLOR[0], SUN_COLOR[1], SUN_COLOR[2]);
+    gl.uniform3f(fp.u.uSkyAmb, SKY_AMB[0], SKY_AMB[1], SKY_AMB[2]);
+    gl.uniform3f(fp.u.uGroundAmb, GROUND_AMB[0], GROUND_AMB[1], GROUND_AMB[2]);
+    gl.uniform3f(fp.u.uFogCol, FOG_COLOR[0], FOG_COLOR[1], FOG_COLOR[2]);
     const bindFlat = (vbo) => {
       gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
       gl.enableVertexAttribArray(fp.a.aPos);
@@ -693,18 +1219,20 @@ export class Renderer3D {
       gl.enableVertexAttribArray(fp.a.aColor);
       gl.vertexAttribPointer(fp.a.aColor, 4, gl.FLOAT, false, VERT_FLOATS * 4, 24);
     };
+
+    // ---- static world ---------------------------------------------------------------
     bindFlat(this.staticVbo);
     gl.drawArrays(gl.TRIANGLES, 0, this.staticVerts / VERT_FLOATS);
 
-    // ---- dynamic scene -------------------------------------------------------
+    // ---- dynamic scene geometry (built once, drawn after shadows) -------------------
     const dyn = this.dyn;
     dyn.reset();
     const px = p.x, pz = p.y;
     const near = (x, z, pad) => Math.abs(x - px) < 900 + pad && Math.abs(z - pz) < 1020 + pad;
+    const nearS = (x, z, pad) => Math.abs(x - px) < 560 + pad && Math.abs(z - pz) < 660 + pad;
 
     drawLoot(dyn, game, time, near);
     drawAirdrop(dyn, game, time, near);
-
     for (const e of game.entities) {
       if (!e.alive || !near(e.x, e.y, 60)) continue;
       if (e.isPlayer) {
@@ -714,10 +1242,9 @@ export class Renderer3D {
       }
     }
     if (dropMode) {
-      drawParachute(dyn, p.x, p.y, alt);
+      drawParachute(dyn, p.x, p.y, alt, time);
       drawOperator(dyn, p, time, alt, false);
     }
-
     const gh = game.opponentGhost;
     if (gh && gh.x != null && gh.at && Date.now() - gh.at <= 8000 && gh.alive && near(gh.x, gh.y, 80)) {
       const ge = {
@@ -727,9 +1254,82 @@ export class Renderer3D {
       };
       drawOperator(dyn, ge, time, 0, true);
     }
-
     drawBullets(dyn, game, near);
 
+    // ---- shadows: stencil-marked ground projection ---------------------------------------
+    if (this.hasStencil) {
+      const shDyn = this.shadowDyn;
+      shDyn.reset();
+      const shadowNear = (x, z, pad) => nearS(x, z, pad);
+      drawLoot(shDyn, game, time, shadowNear);
+      for (const e of game.entities) {
+        if (!e.alive || !shadowNear(e.x, e.y, 60)) continue;
+        if (e.isPlayer) {
+          if (!dropMode) drawOperator(shDyn, e, time, 0, false);
+        } else {
+          drawOperator(shDyn, e, time, 0, false);
+        }
+      }
+      if (dropMode) drawOperator(shDyn, p, time, alt, false);
+      drawAirdrop(shDyn, game, time, shadowNear);
+      if (gh && gh.x != null && gh.at && Date.now() - gh.at <= 8000 && gh.alive && shadowNear(gh.x, gh.y, 80)) {
+        const ge = {
+          x: gh.x, y: gh.y, angle: Math.atan2(p.y - gh.y, p.x - gh.x), moving: false, speed: 0,
+          id: 9, isPlayer: false, muzzle: 0, weapons: null, weapon: null, active: 0,
+        };
+        drawOperator(shDyn, ge, time, 0, true);
+      }
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.shadowDynVbo);
+      if (shDyn.n * 4 > this.shadowCap) {
+        gl.bufferData(gl.ARRAY_BUFFER, shDyn.data.byteLength, gl.DYNAMIC_DRAW);
+        this.shadowCap = shDyn.data.byteLength;
+      }
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, shDyn.data.subarray(0, shDyn.n));
+
+      const sp = this.shadowProg;
+      gl.useProgram(sp.prog);
+      gl.uniformMatrix4fv(sp.u.uVP, false, vp);
+      gl.uniform4f(sp.u.uColor, 0, 0, 0, 0);
+      gl.enable(gl.STENCIL_TEST);
+      gl.stencilMask(0xFF);
+      gl.stencilFunc(gl.ALWAYS, 1, 0xFF);
+      gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
+      gl.colorMask(false, false, false, false);
+      gl.depthMask(false);
+      gl.disable(gl.BLEND);
+      // static shadow mesh
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.shadowStaticVbo);
+      gl.enableVertexAttribArray(sp.a.aPos);
+      gl.vertexAttribPointer(sp.a.aPos, 3, gl.FLOAT, false, VERT_FLOATS * 4, 0);
+      gl.drawArrays(gl.TRIANGLES, 0, this.shadowStaticVerts / VERT_FLOATS);
+      // dynamic shadow mesh
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.shadowDynVbo);
+      gl.vertexAttribPointer(sp.a.aPos, 3, gl.FLOAT, false, VERT_FLOATS * 4, 0);
+      gl.drawArrays(gl.TRIANGLES, 0, shDyn.n / VERT_FLOATS);
+
+      // tinted overlay only where the stencil was marked
+      gl.colorMask(true, true, true, true);
+      gl.disable(gl.DEPTH_TEST);
+      gl.stencilFunc(gl.EQUAL, 1, 0xFF);
+      gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
+      gl.enable(gl.BLEND);
+      gl.uniform4f(sp.u.uColor, 0.012, 0.035, 0.05, 0.46);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.screenVbo);
+      gl.enableVertexAttribArray(sp.a.aPos);
+      gl.vertexAttribPointer(sp.a.aPos, 2, gl.FLOAT, false, 8, 0);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.disable(gl.STENCIL_TEST);
+      gl.enable(gl.DEPTH_TEST);
+      gl.depthMask(true);
+      gl.disable(gl.BLEND);
+    }
+
+    // ---- dynamic objects -------------------------------------------------------------
+    gl.useProgram(fp.prog);
+    gl.uniformMatrix4fv(fp.u.uVP, false, vp);
+    gl.uniform3f(fp.u.uCamPos, eyeX, eyeY, eyeZ);
+    gl.uniform3f(fp.u.uLightDir, LIGHT[0], LIGHT[1], LIGHT[2]);
+    gl.enable(gl.BLEND);
     bindFlat(this.dynVbo);
     if (dyn.n * 4 > this.dynCap) {
       gl.bufferData(gl.ARRAY_BUFFER, dyn.data.byteLength, gl.DYNAMIC_DRAW);
@@ -738,26 +1338,58 @@ export class Renderer3D {
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, dyn.data.subarray(0, dyn.n));
     gl.drawArrays(gl.TRIANGLES, 0, dyn.n / VERT_FLOATS);
 
-    // ---- transparent FX: zone rings + energy wall ----------------------------
+    // ---- transparent FX: zone floor, energy wall, shimmer, rings ------------------------
     const fx = this.fx;
     fx.reset();
     const z = game.zone;
-    const segs = this.quality === 'low' ? 56 : 96;
-    fx.ring(z.center.x, z.center.y, z.radius, z.radius + 2800, 0.6, segs, [0.04, 0.16, 0.32, 0.3]);
+    const segs = low ? 56 : 104;
+    fx.ring(z.center.x, z.center.y, z.radius, z.radius + 2800, 0.6, segs, [0.04, 0.16, 0.32, 0.28]);
     if (z.next) {
-      fx.ring(z.next.x, z.next.y, z.next.radius - 3, z.next.radius + 3, 1.4, segs, [0.96, 0.97, 0.93, 0.6]);
+      fx.ring(z.next.x, z.next.y, z.next.radius - 3, z.next.radius + 3, 1.4, segs, [0.96, 0.97, 0.93, 0.62]);
     }
-    const wallTop = z.state === 'shrinking' ? 0.3 : 0.22;
-    fx.band(z.center.x, z.center.y, z.radius, 0, 150, segs, [0.55, 0.9, 1, 0.03], [0.55, 0.9, 1, wallTop]);
+    const wallTop = z.state === 'shrinking' ? 0.32 : 0.24;
+    // soft outer glow + wall body
+    fx.band(z.center.x, z.center.y, z.radius + 5, 0, 150, segs, [0.4, 0.8, 1, 0.0], [0.4, 0.8, 1, 0.08]);
+    fx.band(z.center.x, z.center.y, z.radius, 0, 155, segs, [0.55, 0.9, 1, 0.035], [0.6, 0.93, 1, wallTop]);
+    // vertical energy streaks
+    if (!low) {
+      const bars = 52;
+      for (let i = 0; i < bars; i++) {
+        const a = (i / bars) * TAU + 0.03;
+        const a2 = a + 0.022;
+        const c0 = Math.cos(a), s0 = Math.sin(a), c1 = Math.cos(a2), s1 = Math.sin(a2);
+        const al = 0.04 + 0.09 * (0.5 + 0.5 * Math.sin(time * 2.6 + i * 1.73));
+        const r = z.radius + 1.2;
+        const col = [0.65, 0.95, 1, al];
+        fx.quad(
+          z.center.x + c0 * r, 2, z.center.y + s0 * r,
+          z.center.x + c0 * r, 152, z.center.y + s0 * r,
+          z.center.x + c1 * r, 152, z.center.y + s1 * r,
+          z.center.x + c1 * r, 2, z.center.y + s1 * r,
+          0, 1, 0, col,
+        );
+      }
+    }
     fx.ring(z.center.x, z.center.y, z.radius - 4, z.radius + 4, 1.2, segs,
       z.state === 'shrinking' ? [0.55, 0.92, 1, 0.85] : [0.85, 1, 0.5, 0.8]);
 
     if (fx.n > 0) {
       gl.depthMask(false);
-      bindFlat(this.dynVbo);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.dynVbo);
+      gl.enableVertexAttribArray(fp.a.aPos);
+      gl.vertexAttribPointer(fp.a.aPos, 3, gl.FLOAT, false, VERT_FLOATS * 4, 0);
+      gl.enableVertexAttribArray(fp.a.aNormal);
+      gl.vertexAttribPointer(fp.a.aNormal, 3, gl.FLOAT, false, VERT_FLOATS * 4, 12);
+      gl.enableVertexAttribArray(fp.a.aColor);
+      gl.vertexAttribPointer(fp.a.aColor, 4, gl.FLOAT, false, VERT_FLOATS * 4, 24);
+      if (fx.n * 4 > this.dynCap) {
+        gl.bufferData(gl.ARRAY_BUFFER, fx.data.byteLength, gl.DYNAMIC_DRAW);
+        this.dynCap = fx.data.byteLength;
+      }
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, fx.data.subarray(0, fx.n));
       gl.drawArrays(gl.TRIANGLES, 0, fx.n / VERT_FLOATS);
       gl.depthMask(true);
     }
+    gl.disable(gl.BLEND);
   }
 }
