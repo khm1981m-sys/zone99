@@ -49,6 +49,22 @@ test('account and friend endpoints validate input before touching the database',
   assert.equal(res.headers.get('allow'), 'DELETE');
 });
 
+test('coin endpoints require a player token before touching the database', async () => {
+  const call = (path, init) => worker.fetch(new Request(`https://zone99.test${path}`, init), {});
+
+  let res = await call('/api/coins/transfer', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ to: 'Z99-ABC234', amount: 10 }),
+  });
+  assert.equal(res.status, 401);
+  assert.equal((await res.json()).error, 'unauthorized');
+
+  res = await call('/api/coins/sync', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ coins: 50 }),
+  });
+  assert.equal(res.status, 401);
+  assert.equal((await res.json()).error, 'unauthorized');
+});
+
 test('CORS preflight allows the Authorization header used for accounts and friends', async () => {
   const res = await worker.fetch(new Request('https://zone99.test/api/friends', {
     method: 'OPTIONS',

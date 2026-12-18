@@ -114,11 +114,61 @@ function publicPlayer(row) {
     bestScore: Number(row.best_score) || 0,
     email: row.email || '',
     google: !!row.google_sub,
+    coins: Number(row.coins) || 0,
     createdAt: Number(row.created_at) || 0,
   };
 }
 
-const PLAYER_COLS = 'id, name, email, google_sub, best_score, created_at';
+// --- coins: sync local balance and transfer by player ID ------------------
+function clampCoinCount(raw, max) {
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return 0;
+  return Math.max(0, Math.min(max, Math.round(n)));
+}
+
+async function handleCoinsSync(request, env, me) {
+  const parsed = await readJsonBody(request);
+  if (parsed.error) return parsed.error;
+  const local = clampCoinCount(parsed.body.coins, MAX_COIN_AMOUNT);
+  const current = Number(me.row.coins) || 0;
+  // Coins are earned on the device; the server keeps the highest known
+  // balance so coins received from other players are never lost.
+  const next = Math.max(current, local);
+  if (next !== current) {
+    await env.DB.prepare('UPDATE players SET coins = ?2, updated_at = ?3 WHERE id = ?1')
+      .bind(me.row.id, next, Date.now()).run();
+  }
+  return json({ ok: true, coins: next });
+}
+
+async function handleCoinTransfer(request, env, me) {
+  const parsed = await readJsonBody(request);
+  if (parsed.error) return parsed.error;
+  const toId = normalizePlayerId(parsed.body.to || parsed.body.toId || parsed.body.playerId);
+  if (!toId) return json({ error: 'invalid_player_id', message: 'Player ID looks like Z99-XXXXXX' }, 400);
+  if (toId === me.row.id) return json({ error: 'cannot_transfer_self', message: 'You cannot send coins to yourself' }, 400);
+  const amountRaw = Number(parsed.body.amount);
+  const amount = Number.isFinite(amountRaw) ? Math.round(amountRaw) : 0;
+  if (amount < 1 || amount > MAX_TRANSFER_AMOUNT) {
+    return json({ error: 'invalid_amount', message: 'Amount must be between 1 and 100000' }, 400);
+  }
+  const target = await env.DB.prepare('SELECT id, name FROM players WHERE id = ?1').bind(toId).first();
+  if (!target) return json({ error: 'player_not_found', message: 'No player with this ID was found' }, 404);
+  const stated = clampCoinCount(parsed.body.balance, MAX_COIN_AMOUNT);
+  const current = Math.max(Number(me.row.coins) || 0, stated);
+  if (current < amount) return json({ error: 'insufficient_coins', message: 'Not enough coins' }, 400);
+  const next = current - amount;
+  const now = Date.now();
+  await env.DB.batch([
+    env.DB.prepare('UPDATE players SET coins = ?2, updated_at = ?3 WHERE id = ?1').bind(me.row.id, next, now),
+    env.DB.prepare('UPDATE players SET coins = coins + ?2, updated_at = ?3 WHERE id = ?1').bind(toId, amount, now),
+  ]);
+  return json({ ok: true, coins: next, amount, to: { id: target.id, name: target.name } });
+}
+
+const PLAYER_COLS = 'id, name, email, google_sub, best_score, created_at, coins';
+const MAX_COIN_AMOUNT = 1000000;
+const MAX_TRANSFER_AMOUNT = 100000;
 
 async function readJsonBody(request) {
   const contentType = request.headers.get('Content-Type') || '';
@@ -153,6 +203,7 @@ async function ensureSchema(env) {
       // Existing deployments created the scores table before player_id existed;
       // add the column lazily so old databases keep working.
       try { await env.DB.prepare('ALTER TABLE scores ADD COLUMN player_id TEXT').run(); } catch (err) { /* column already exists */ }
+      try { await env.DB.prepare('ALTER TABLE players ADD COLUMN coins INTEGER NOT NULL DEFAULT 0').run(); } catch (err) { /* column already exists */ }
       await env.DB.batch([
       env.DB.prepare(`CREATE TABLE IF NOT EXISTS scores (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -179,6 +230,7 @@ async function ensureSchema(env) {
         google_sub TEXT,
         email TEXT,
         best_score INTEGER NOT NULL DEFAULT 0,
+        coins INTEGER NOT NULL DEFAULT 0,
         created_at INTEGER NOT NULL,
         updated_at INTEGER NOT NULL
       )`),
@@ -489,6 +541,18 @@ export default {
         if (request.method === 'GET') return json({ ok: true, player: publicPlayer(auth.row) });
         if (request.method === 'PATCH') return await handleUpdateMe(request, env, auth.row);
         return json({ error: 'method_not_allowed' }, 405, { Allow: 'GET, PATCH' });
+      }
+      if (url.pathname === '/api/coins/sync') {
+        const auth = await requirePlayer(request, env);
+        if (auth.error) return auth.error;
+        if (request.method === 'POST') return await handleCoinsSync(request, env, auth);
+        return json({ error: 'method_not_allowed' }, 405, { Allow: 'POST' });
+      }
+      if (url.pathname === '/api/coins/transfer') {
+        const auth = await requirePlayer(request, env);
+        if (auth.error) return auth.error;
+        if (request.method === 'POST') return await handleCoinTransfer(request, env, auth);
+        return json({ error: 'method_not_allowed' }, 405, { Allow: 'POST' });
       }
       if (url.pathname === '/api/friends') {
         const auth = await requirePlayer(request, env);
