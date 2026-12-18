@@ -104,6 +104,12 @@ test('duel endpoints require a player token before touching the database', async
 
   res = await call('/api/duels/D12345678/accept', { method: 'POST' });
   assert.equal(res.status, 401);
+
+  res = await call('/api/duels/D12345678/live', { method: 'GET' });
+  assert.equal(res.status, 401);
+
+  res = await call('/api/duels/D12345678/live', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ x: 10, y: 20 }) });
+  assert.equal(res.status, 401);
 });
 
 test('CORS preflight allows the Authorization header used for accounts and friends', async () => {

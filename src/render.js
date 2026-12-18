@@ -254,6 +254,7 @@ export class GameRenderer {
       }
     }
     if (dropMode) this.drawParachutingPlayer(ctx, player, dropT, time);
+    this.drawDuelGhost(ctx, game, time, player, inView);
 
     // Tree canopies above the operators; fade when the player walks underneath.
     for (const tree of game.world.trees) {
@@ -716,6 +717,58 @@ export class GameRenderer {
     }
   }
 
+  drawDuelGhost(ctx, game, time, player, inView) {
+    const ghost = game.opponentGhost;
+    if (!ghost || ghost.x == null || !ghost.at || Date.now() - ghost.at > 8000) return;
+    if (!inView(ghost.x, ghost.y, 100)) return;
+    const g = ghost._e || (ghost._e = {
+      isPlayer: false, color: '#2a5f6b', accent: '#5fe6ff', weapons: null, weapon: null, active: 0,
+      id: 9, angle: 0, moving: false, speed: 0, muzzle: 0, hitFlash: 0, heal: null, reloading: false,
+      r: 15, hp: 100, maxHp: 100, armor: 0,
+    });
+    g.x = ghost.x; g.y = ghost.y; g.alive = ghost.alive;
+    g.angle = Math.atan2(player.y - ghost.y, player.x - ghost.x);
+    if (ghost.alive) {
+      ctx.fillStyle = 'rgba(4, 10, 8, 0.34)';
+      ctx.beginPath();
+      ctx.ellipse(ghost.x + 5, ghost.y + 7, g.r * 1.18, g.r * 0.82, 0.25, 0, TAU);
+      ctx.fill();
+      this.drawOperator(ctx, g, time, game);
+    }
+    // Pulsing cyan ring so the friend is easy to spot on the shared map.
+    ctx.save();
+    ctx.strokeStyle = ghost.alive ? 'rgba(95, 230, 255, 0.9)' : 'rgba(95, 230, 255, 0.4)';
+    ctx.lineWidth = 2.4;
+    ctx.setLineDash([6, 6]);
+    ctx.lineDashOffset = -time * 22;
+    ctx.beginPath();
+    ctx.arc(ghost.x, ghost.y, 27, 0, TAU);
+    ctx.stroke();
+    ctx.restore();
+    if (!ghost.alive) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(157, 241, 255, 0.75)';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(ghost.x - 9, ghost.y - 9); ctx.lineTo(ghost.x + 9, ghost.y + 9);
+      ctx.moveTo(ghost.x + 9, ghost.y - 9); ctx.lineTo(ghost.x - 9, ghost.y + 9);
+      ctx.stroke();
+      ctx.restore();
+    }
+    // Name + live score label.
+    const name = ghost.name || 'دوست';
+    const label = ghost.alive ? `${name} • دوئل` : `${name} • حذف شد`;
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.font = '700 12.5px "Vazirmatn", Tahoma, sans-serif';
+    ctx.lineWidth = 3.4;
+    ctx.strokeStyle = 'rgba(4, 9, 8, 0.8)';
+    ctx.strokeText(label, ghost.x, ghost.y - 42);
+    ctx.fillStyle = '#9df1ff';
+    ctx.fillText(label, ghost.x, ghost.y - 42);
+    ctx.restore();
+  }
+
   drawParachutingPlayer(ctx, p, dropT, time) {
     const alt = Math.pow(1 - dropT, 2);
     const swayX = Math.sin(time * 2.1) * 26 * alt;
@@ -1083,6 +1136,21 @@ export function drawMinimap(canvas, miniBase, game, time) {
     ctx.beginPath();
     ctx.moveTo(0, -r * 1.25); ctx.lineTo(r, r); ctx.lineTo(0, r * 0.45); ctx.lineTo(-r, r);
     ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.restore();
+  }
+  // Live duel opponent dot.
+  const gh = game.opponentGhost;
+  if (gh && gh.x != null && gh.at && Date.now() - gh.at < 8000) {
+    const gq = map(gh.x, gh.y);
+    const gpulse = 0.5 + 0.5 * Math.sin(time * 5);
+    ctx.save();
+    ctx.strokeStyle = `rgba(95, 230, 255, ${(0.5 + gpulse * 0.45).toFixed(3)})`;
+    ctx.lineWidth = Math.max(1.6, S * 0.006);
+    ctx.beginPath(); ctx.arc(gq[0], gq[1], S * 0.03, 0, TAU); ctx.stroke();
+    ctx.fillStyle = '#5fe6ff';
+    ctx.strokeStyle = 'rgba(6, 10, 9, 0.9)';
+    ctx.lineWidth = Math.max(1.4, S * 0.004);
+    ctx.beginPath(); ctx.arc(gq[0], gq[1], S * 0.017, 0, TAU); ctx.fill(); ctx.stroke();
     ctx.restore();
   }
   // Viewer highlight around the player.

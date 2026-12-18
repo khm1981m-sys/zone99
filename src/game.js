@@ -65,6 +65,7 @@ export class Game {
 
     this.airdrop = null;
     this.airdropSpawned = {};
+    this.opponentGhost = null;
     this.camInit = false;
     this.camera = { x: 0, y: 0, zoom: 1, shake: 0, baseZoom: 1 };
     this._dropT = 0;

@@ -174,6 +174,16 @@ function publicDuel(row) {
     opponentName: row.opponent_name,
     challengerScore: row.challenger_score == null ? null : Number(row.challenger_score),
     opponentScore: row.opponent_score == null ? null : Number(row.opponent_score),
+    challengerX: row.challenger_x == null ? null : Number(row.challenger_x),
+    challengerY: row.challenger_y == null ? null : Number(row.challenger_y),
+    challengerAlive: !!Number(row.challenger_alive),
+    challengerLiveAt: Number(row.challenger_live_at) || 0,
+    challengerLiveScore: Number(row.challenger_live_score) || 0,
+    opponentX: row.opponent_x == null ? null : Number(row.opponent_x),
+    opponentY: row.opponent_y == null ? null : Number(row.opponent_y),
+    opponentAlive: !!Number(row.opponent_alive),
+    opponentLiveAt: Number(row.opponent_live_at) || 0,
+    opponentLiveScore: Number(row.opponent_live_score) || 0,
     status: row.status,
     createdAt: Number(row.created_at) || 0,
     updatedAt: Number(row.updated_at) || 0,
@@ -250,6 +260,37 @@ async function handleDuelScore(request, env, me, duelId) {
     await env.DB.prepare(
       'UPDATE duels SET challenger_score = ?2, opponent_score = ?3, status = ?4, updated_at = ?5 WHERE id = ?1'
     ).bind(d.id, cScore, oScore, status, now).run();
+  }
+  const row = await loadDuel(env, d.id);
+  return json({ ok: true, duel: publicDuel(row) });
+}
+
+async function handleDuelLive(request, env, me, duelId) {
+  const d = await loadDuel(env, duelId);
+  if (!d) return json({ error: 'duel_not_found', message: 'Duel not found' }, 404);
+  const isChallenger = d.challenger_id === me.row.id;
+  const isOpponent = d.opponent_id === me.row.id;
+  if (!isChallenger && !isOpponent) return json({ error: 'not_in_duel', message: 'You are not in this duel' }, 403);
+  if (request.method === 'GET') return json({ ok: true, duel: publicDuel(d) });
+  const parsed = await readJsonBody(request);
+  if (parsed.error) return parsed.error;
+  if (d.status === 'pending') return json({ error: 'duel_not_accepted', message: 'The duel is not accepted yet' }, 400);
+  const now = Date.now();
+  if (d.status !== 'finished') {
+    const num = (v) => { const n = Number(v); return Number.isFinite(n) ? Math.max(0, Math.min(100000, n)) : 0; };
+    const x = num(parsed.body.x);
+    const y = num(parsed.body.y);
+    const alive = parsed.body.alive ? 1 : 0;
+    const liveScore = clampInt(parsed.body.score, 0, 10000000, 0);
+    if (isChallenger) {
+      await env.DB.prepare(
+        'UPDATE duels SET challenger_x = ?2, challenger_y = ?3, challenger_alive = ?4, challenger_live_at = ?5, challenger_live_score = ?6, updated_at = ?5 WHERE id = ?1'
+      ).bind(d.id, x, y, alive, now, liveScore).run();
+    } else {
+      await env.DB.prepare(
+        'UPDATE duels SET opponent_x = ?2, opponent_y = ?3, opponent_alive = ?4, opponent_live_at = ?5, opponent_live_score = ?6, updated_at = ?5 WHERE id = ?1'
+      ).bind(d.id, x, y, alive, now, liveScore).run();
+    }
   }
   const row = await loadDuel(env, d.id);
   return json({ ok: true, duel: publicDuel(row) });
@@ -402,6 +443,14 @@ async function ensureSchema(env) {
       try { await env.DB.prepare('ALTER TABLE scores ADD COLUMN player_id TEXT').run(); } catch (err) { /* column already exists */ }
       try { await env.DB.prepare('ALTER TABLE players ADD COLUMN coins INTEGER NOT NULL DEFAULT 0').run(); } catch (err) { /* column already exists */ }
       try { await env.DB.prepare('ALTER TABLE players ADD COLUMN password_hash TEXT').run(); } catch (err) { /* column already exists */ }
+      for (const col of [
+        'challenger_x REAL', 'challenger_y REAL', 'challenger_alive INTEGER NOT NULL DEFAULT 0',
+        'challenger_live_at INTEGER NOT NULL DEFAULT 0', 'challenger_live_score INTEGER NOT NULL DEFAULT 0',
+        'opponent_x REAL', 'opponent_y REAL', 'opponent_alive INTEGER NOT NULL DEFAULT 0',
+        'opponent_live_at INTEGER NOT NULL DEFAULT 0', 'opponent_live_score INTEGER NOT NULL DEFAULT 0',
+      ]) {
+        try { await env.DB.prepare(`ALTER TABLE duels ADD COLUMN ${col}`).run(); } catch (err) { /* column already exists */ }
+      }
       await env.DB.batch([
       env.DB.prepare(`CREATE TABLE IF NOT EXISTS scores (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -452,7 +501,17 @@ async function ensureSchema(env) {
         opponent_score INTEGER,
         status TEXT NOT NULL DEFAULT 'pending',
         created_at INTEGER NOT NULL,
-        updated_at INTEGER NOT NULL
+        updated_at INTEGER NOT NULL,
+        challenger_x REAL,
+        challenger_y REAL,
+        challenger_alive INTEGER NOT NULL DEFAULT 0,
+        challenger_live_at INTEGER NOT NULL DEFAULT 0,
+        challenger_live_score INTEGER NOT NULL DEFAULT 0,
+        opponent_x REAL,
+        opponent_y REAL,
+        opponent_alive INTEGER NOT NULL DEFAULT 0,
+        opponent_live_at INTEGER NOT NULL DEFAULT 0,
+        opponent_live_score INTEGER NOT NULL DEFAULT 0
       )`),
       env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_duels_challenger ON duels(challenger_id, updated_at)'),
       env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_duels_opponent ON duels(opponent_id, updated_at)'),
@@ -798,6 +857,10 @@ export default {
         if (action === 'score') {
           if (request.method !== 'POST') return json({ error: 'method_not_allowed' }, 405, { Allow: 'POST' });
           return await handleDuelScore(request, env, auth, duelId);
+        }
+        if (action === 'live') {
+          if (request.method !== 'GET' && request.method !== 'POST') return json({ error: 'method_not_allowed' }, 405, { Allow: 'GET, POST' });
+          return await handleDuelLive(request, env, auth, duelId);
         }
         return json({ error: 'not_found' }, 404);
       }

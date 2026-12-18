@@ -8,7 +8,7 @@ import { GameRenderer, MenuRenderer, makeMiniBase, drawMinimap, drawTacticalMap 
 import { AudioEngine } from './audio.js';
 import {
   WEAPONS, RARITIES, AMMO_TYPES, ZONE_PHASES, TOTAL_PLAYERS, GAME_MODES, GAME_MODE_IDS,
-  resolveWeapon,
+  resolveWeapon, computeScore,
 } from './config.js';
 import { getDailyMissions, recordMissionProgress, claimMission } from './missions.js';
 import { SKINS, getSkin, isOwned } from './shop.js';
@@ -21,7 +21,7 @@ import {
   ensurePlayer, loginAsGuest, syncPlayerName,
   normalizePlayerId, fetchFriends, addFriend, removeFriend,
   setAccountPassword, recoverAccount,
-  fetchDuels, createDuel, acceptDuel, submitDuelScore,
+  fetchDuels, createDuel, acceptDuel, submitDuelScore, sendDuelLive, fetchDuelLive,
 } from './social.js';
 
 // ---------------------------------------------------------------------------
@@ -51,7 +51,7 @@ const IDS = [
   'missionsCloseBtn', 'missionsOverlayList', 'missionCrates', 'missionCratesOverlay', 'endMissions',
   'shopOverlay', 'shopCloseBtn', 'shopCoins', 'shopList',
   'missionsQuickBtn', 'friendsOverlay', 'friendsCloseBtn', 'friendsMyId', 'friendsCopyIdBtn',
-  'friendAddForm', 'friendIdInput', 'friendAddBtn', 'friendsList', 'friendsStatus', 'duelsList', 'duelsStatus',
+  'friendAddForm', 'friendIdInput', 'friendAddBtn', 'friendsList', 'friendsStatus', 'duelsList', 'duelsStatus', 'duelBar',
   'accountPasswordForm', 'accountPasswordInput', 'accountCurrentPasswordInput', 'accountPasswordSaveBtn',
   'accountRecoverForm', 'recoverIdInput', 'recoverPasswordInput', 'recoverBtn',
   'accountPanel', 'accountKind', 'accountName', 'playerIdText', 'copyPlayerIdBtn', 'guestLoginBtn',
@@ -408,6 +408,10 @@ function duelOpponent(d, meId) {
     id: isChallenger ? d.opponentId : d.challengerId,
     myScore: isChallenger ? d.challengerScore : d.opponentScore,
     theirScore: isChallenger ? d.opponentScore : d.challengerScore,
+    theirLiveAt: Number(isChallenger ? d.opponentLiveAt : d.challengerLiveAt) || 0,
+    theirLiveScore: Number(isChallenger ? d.opponentLiveScore : d.challengerLiveScore) || 0,
+    theirX: isChallenger ? d.opponentX : d.challengerX,
+    theirY: isChallenger ? d.opponentY : d.challengerY,
   };
 }
 
@@ -439,8 +443,9 @@ function renderDuels() {
       }
     } else if (d.status === 'active') {
       if (o.myScore == null) {
-        line = `دوئل با <strong>${escHtml(o.name)}</strong>${o.theirScore != null ? ` • امتیاز او: ${faNum(o.theirScore)}` : ' • نوبت توست'}`;
-        action = `<button class="btn btn-small btn-primary duel-play" type="button" data-duel-id="${escHtml(d.id)}">شروع دوئل</button>`;
+        const online = o.theirLiveAt && Date.now() - o.theirLiveAt < 8000;
+        line = `دوئل با <strong>${escHtml(o.name)}</strong>${online ? ' • دوستت الان در دوئل است، هم‌زمان بازی کن!' : ' • نوبت توست'}`;
+        action = `<button class="btn btn-small btn-primary duel-play" type="button" data-duel-id="${escHtml(d.id)}">${online ? 'بازی هم‌زمان' : 'شروع دوئل'}</button>`;
       } else {
         line = `امتیاز تو ثبت شد: ${faNum(o.myScore)} • منتظر امتیاز <strong>${escHtml(o.name)}</strong>`;
       }
@@ -484,7 +489,10 @@ async function playDuel(id) {
       refreshDuels();
       return;
     }
-    state.duel = { id: accepted.id, seed: Number(accepted.seed) || 0, opponentName: o.name };
+    state.duel = {
+      id: accepted.id, seed: Number(accepted.seed) || 0, opponentName: o.name, opponentId: o.id,
+      opponent: null, myLiveScore: 0, opponentScore: null, myFinalScore: null, syncTimer: null, pollTimer: null,
+    };
     closeOverlay();
     startGame();
   } catch (err) {
@@ -495,6 +503,99 @@ async function playDuel(id) {
     else showToast('شروع دوئل ناموفق بود؛ دوباره تلاش کن');
     refreshDuels();
   }
+}
+
+function stopDuelLive() {
+  const d = state.duel;
+  if (!d) return;
+  if (d.syncTimer) clearInterval(d.syncTimer);
+  if (d.pollTimer) clearInterval(d.pollTimer);
+  d.syncTimer = null;
+  d.pollTimer = null;
+}
+
+function startDuelLive(duelCtx) {
+  const meId = (state.profile && state.profile.playerId) || '';
+  const send = async () => {
+    const g = state.game;
+    if (!g || !state.duel || state.duel !== duelCtx) return;
+    const p = g.player;
+    const liveScore = computeScore({
+      kills: p.stats.kills,
+      placement: g.aliveCount,
+      damage: Math.round(p.stats.damage),
+      survived: Math.round(g.time),
+    });
+    duelCtx.myLiveScore = liveScore;
+    try {
+      await sendDuelLive(duelCtx.id, { x: p.x, y: p.y, alive: p.alive ? 1 : 0, score: liveScore });
+    } catch (err) { /* try again on the next tick */ }
+  };
+  const poll = async () => {
+    if (!state.duel || state.duel !== duelCtx) return;
+    try {
+      const d = await fetchDuelLive(duelCtx.id);
+      if (!state.duel || state.duel !== duelCtx) return;
+      const isC = d.challengerId === meId;
+      const at = Number(isC ? d.opponentLiveAt : d.challengerLiveAt) || 0;
+      const ox = isC ? d.opponentX : d.challengerX;
+      const oy = isC ? d.opponentY : d.challengerY;
+      duelCtx.opponent = {
+        name: isC ? d.opponentName : d.challengerName,
+        x: ox, y: oy,
+        alive: !!(isC ? d.opponentAlive : d.challengerAlive),
+        at,
+        score: Number(isC ? d.opponentLiveScore : d.challengerLiveScore) || 0,
+      };
+      duelCtx.opponentScore = isC ? d.opponentScore : d.challengerScore;
+      duelCtx.myFinalScore = isC ? d.challengerScore : d.opponentScore;
+      const g = state.game;
+      if (g && at && ox != null && oy != null && Date.now() - at < 8000) {
+        g.opponentGhost = {
+          x: Number(ox), y: Number(oy), alive: duelCtx.opponent.alive, at,
+          name: duelCtx.opponentName, score: duelCtx.opponent.score,
+        };
+      } else if (g) {
+        g.opponentGhost = null;
+      }
+    } catch (err) { /* keep the last known position */ }
+  };
+  stopDuelLive();
+  send();
+  poll();
+  duelCtx.syncTimer = setInterval(send, 900);
+  duelCtx.pollTimer = setInterval(poll, 900);
+}
+
+function updateDuelHud(g) {
+  const el = els.duelBar;
+  if (!el) return;
+  const d = state.duel;
+  if (!d) {
+    if (!el.classList.contains('hidden')) {
+      el.classList.add('hidden');
+      el.dataset.key = '';
+    }
+    return;
+  }
+  const opp = d.opponent;
+  const fresh = opp && opp.at && Date.now() - opp.at < 8000;
+  const myLive = computeScore({
+    kills: g.player.stats.kills, placement: g.aliveCount,
+    damage: Math.round(g.player.stats.damage), survived: Math.round(g.time),
+  });
+  const my = d.myFinalScore != null ? d.myFinalScore : myLive;
+  let their = null;
+  if (fresh) their = opp.score;
+  else if (d.opponentScore != null) their = d.opponentScore;
+  const key = `${d.id}|${my}|${their}|${fresh ? 1 : 0}|${d.opponentName}|${fresh && opp.alive ? 1 : 0}`;
+  el.classList.remove('hidden');
+  if (el.dataset.key === key) return;
+  el.dataset.key = key;
+  el.innerHTML = `
+    <span class="duel-bar-title">دوئل با ${escHtml(d.opponentName || 'دوست')}</span>
+    <span class="duel-bar-score">تو <b>${faNum(my)}</b> — ${escHtml(d.opponentName || 'دوست')} <b>${their == null ? '—' : faNum(their)}</b></span>
+    <span class="duel-bar-status">${fresh ? `<i class="live-dot"></i>${opp.alive ? 'دوستت در جزیره است' : 'دوستت حذف شد'}` : 'دوستت هنوز وارد نشده'}</span>`;
 }
 
 async function refreshFriends() {
@@ -530,6 +631,11 @@ function openFriends() {
   renderFriends();
   renderDuels();
   refreshFriends();
+  if (state.duelsTimer) clearInterval(state.duelsTimer);
+  state.duelsTimer = setInterval(() => {
+    if (state.overlay === 'friends' && state.screen === 'menu') refreshDuels();
+    else if (state.overlay !== 'friends') { clearInterval(state.duelsTimer); state.duelsTimer = null; }
+  }, 3500);
 }
 
 async function copyPlayerId() {
@@ -774,6 +880,7 @@ function resetInputs() {
 }
 
 function closeOverlay() {
+  if (state.duelsTimer) { clearInterval(state.duelsTimer); state.duelsTimer = null; }
   hideAllOverlays();
   state.overlay = null;
   resetInputs();
@@ -957,6 +1064,7 @@ function handleGameEvent(type, data) {
 // HUD
 // ---------------------------------------------------------------------------
 function updateHUD(g, dt, now) {
+  updateDuelHud(g);
   const p = g.player;
   const z = g.zone;
   txt('aliveCount', faNum(g.aliveCount));
@@ -1741,6 +1849,12 @@ function startGame() {
   });
   const skin = getSkin(state.profile.equippedSkin || '');
   state.game.skinAccent = skin ? skin.accent : null;
+  if (duelCtx) {
+    state.game.opponentGhost = null;
+    startDuelLive(duelCtx);
+  } else {
+    stopDuelLive();
+  }
   state.renderer.resize(window.innerWidth, window.innerHeight);
   state.lastFrame = performance.now();
   state.audio.startAmbient();
@@ -1756,6 +1870,7 @@ function exitToMenu() {
   document.body.dataset.screen = 'menu';
   els.gameScreen.classList.add('hidden');
   els.menuScreen.classList.remove('hidden');
+  stopDuelLive();
   state.game = null;
   state.duel = null;
   state.audio.stopAmbient();
@@ -1849,6 +1964,7 @@ function showEndScreen(result) {
   setTimeout(() => showToast(`+${faNum(earnedCoins)} سکه دریافت کردی`), 1200);
 
   const duelCtx = state.duel;
+  stopDuelLive();
   state.duel = null;
   if (duelCtx) {
     submitDuelScore(duelCtx.id, result.score).then((d) => {

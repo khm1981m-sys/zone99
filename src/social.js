@@ -234,6 +234,41 @@ export async function submitDuelScore(id, score) {
   return res.data.duel;
 }
 
+export async function sendDuelLive(id, live) {
+  const p = getProfile();
+  const res = await apiFetch(`duels/${encodeURIComponent(id)}/live`, {
+    method: 'POST',
+    headers: authHeaders(p.authToken, { 'Content-Type': 'application/json' }),
+    body: JSON.stringify({
+      x: Math.max(0, Math.round(Number(live && live.x) || 0)),
+      y: Math.max(0, Math.round(Number(live && live.y) || 0)),
+      alive: live && live.alive ? 1 : 0,
+      score: Math.max(0, Math.round(Number(live && live.score) || 0)),
+    }),
+  }, 5000);
+  if (!res.ok || !res.data || !res.data.duel) {
+    const code = (res.data && res.data.error) || `HTTP ${res.status}`;
+    const err = new Error(code);
+    err.code = code;
+    throw err;
+  }
+  return res.data.duel;
+}
+
+export async function fetchDuelLive(id) {
+  const p = getProfile();
+  const res = await apiFetch(`duels/${encodeURIComponent(id)}/live`, {
+    headers: authHeaders(p.authToken),
+  }, 5000);
+  if (!res.ok || !res.data || !res.data.duel) {
+    const code = (res.data && res.data.error) || `HTTP ${res.status}`;
+    const err = new Error(code);
+    err.code = code;
+    throw err;
+  }
+  return res.data.duel;
+}
+
 export async function removeFriend(rawId) {
   const friendId = normalizePlayerId(rawId);
   if (!friendId) return false;
