@@ -35,6 +35,7 @@
           <button class="nav-link" data-nav="leaderboard" type="button">لیدربورد</button>
           <button class="nav-link" data-nav="friends" type="button">دوستان</button>
           <button class="nav-link" data-nav="missions" type="button">ماموریت‌های روزانه</button>
+          <button class="nav-link" data-nav="shop" type="button">فروشگاه</button>
           <button class="nav-link" data-nav="guide" type="button">راهنمای عملیات</button>
         </nav>
 
@@ -93,8 +94,10 @@
                   <button id="copyPlayerIdBtn" class="btn btn-small btn-ghost" type="button" title="کپی شناسه">کپی</button>
                 </div>
               </div>
+              <div class="account-coins"><span class="kicker">سکه</span><strong id="accountCoins">۰</strong></div>
               <div class="account-actions">
                 <button id="friendsBtn" class="btn btn-small btn-ghost" type="button">دوستان</button>
+                <button id="shopBtn" class="btn btn-small btn-ghost" type="button">فروشگاه</button>
                 <button id="guestLoginBtn" class="btn btn-small btn-ghost" type="button">ورود مهمان</button>
               </div>
             </div>
@@ -388,6 +391,20 @@
         <p class="overlay-desc">در نبردها بازی کن تا ماموریت‌ها کامل شوند. جایزهٔ هر ماموریت یک بستهٔ تدارکات است که در شروع نبرد بعدی، یک کیف درمان و یک صفحهٔ زره اضافه به تو می‌دهد.</p>
         <div class="missions-overlay-top"><span class="mission-crates" id="missionCratesOverlay">بستهٔ تدارکات: ۰</span><span class="missions-reset">نیمه‌شب به وقت محلی تازه می‌شود</span></div>
         <div id="missionsOverlayList" class="missions-list"></div>
+      </div>
+    </div>
+
+    <div id="shopOverlay" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="shopTitle">
+      <div class="overlay-card shop-card">
+        <div class="overlay-head">
+          <div><span class="kicker">فروشگاه زون ۹۹</span><h2 id="shopTitle">اسکین‌های تفنگ</h2></div>
+          <button class="overlay-close" id="shopCloseBtn" type="button" aria-label="بستن">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+          </button>
+        </div>
+        <p class="overlay-desc">با سکه‌هایت اسکین‌های کمیاب بخر و تفنگت را شخصی کن. اسکین‌ها گران‌قیمت‌اند؛ در نبردها سکه جمع کن.</p>
+        <div class="shop-balance"><span class="kicker">موجودی سکه</span><strong id="shopCoins">۰</strong></div>
+        <div id="shopList" class="shop-list" aria-live="polite"></div>
       </div>
     </div>
 
