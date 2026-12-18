@@ -1,0 +1,35 @@
+name: Sync source bundle
+
+on:
+  push:
+    paths:
+      - '.github/workflows/sync-source.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+      - name: Apply bundle
+        run: |
+          curl -fsSL "https://zone99-y3ya3i-preview.freebuff.site/sync/bundle.zip?v=${{ github.run_id }}" -o /tmp/bundle.zip
+          unzip -o /tmp/bundle.zip -d .
+          rm -f .github/workflows/sync-source.yml
+      - name: Commit and push
+        run: |
+          git config user.name "Freebuff"
+          git config user.email "noreply@freebuff.com"
+          git add -A
+          git diff --cached --quiet || git commit -m "Show the account bar and friend buttons on mobile too"
+          git push
+      - name: Trigger Pages deploy
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run deploy-pages.yml --ref main
