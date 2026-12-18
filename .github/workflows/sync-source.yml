@@ -1,0 +1,30 @@
+name: Sync source from preview bundle
+on: workflow_dispatch
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Download bundle
+        run: curl -fsSL "https://zone99-y3ya3i-preview.freebuff.site/sync/bundle.zip?v=${{ github.run_id }}" -o bundle.zip
+      - name: Unzip
+        run: unzip -o bundle.zip
+      - name: Remove sync workflow
+        run: rm -f .github/workflows/sync-source.yml
+      - name: Commit and push
+        run: |
+          git config user.name "Freebuff"
+          git config user.email "noreply@freebuff.com"
+          git add -A
+          git commit -m "Sync source from preview bundle" || echo "nothing to commit"
+          git push
+      - name: Trigger deploy
+        run: gh workflow run deploy-pages.yml --ref main
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
