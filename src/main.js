@@ -5,6 +5,7 @@ import './styles.css';
 import { Game } from './game.js';
 import { generateWorld, buildTerrainCanvas } from './world.js';
 import { GameRenderer, MenuRenderer, makeMiniBase, drawMinimap, drawTacticalMap } from './render.js';
+import { Renderer3D } from './render3d.js';
 import { AudioEngine } from './audio.js';
 import {
   WEAPONS, RARITIES, AMMO_TYPES, ZONE_PHASES, TOTAL_PLAYERS, GAME_MODES, GAME_MODE_IDS,
@@ -28,7 +29,7 @@ import {
 // Element cache
 // ---------------------------------------------------------------------------
 const IDS = [
-  'menuScreen', 'menuCanvas', 'gameScreen', 'gameCanvas', 'hud', 'minimapCanvas', 'mapBtn',
+  'menuScreen', 'menuCanvas', 'gameScreen', 'gameCanvas', 'gameCanvas3d', 'hud', 'minimapCanvas', 'mapBtn',
   'zoneCard', 'zonePhaseLabel', 'zoneStateLabel', 'zoneTimer', 'zoneBarFill', 'zoneSub',
   'aliveCount', 'killCount', 'killFeed', 'banner', 'bannerKicker', 'bannerText', 'bannerSub',
   'dropBanner', 'vitalsPanel', 'hpValue', 'armorValue', 'hpBarFill', 'armorBarFill',
@@ -55,7 +56,7 @@ const IDS = [
   'accountPasswordForm', 'accountPasswordInput', 'accountCurrentPasswordInput', 'accountPasswordSaveBtn',
   'accountRecoverForm', 'recoverIdInput', 'recoverPasswordInput', 'recoverBtn',
   'accountPanel', 'accountKind', 'accountName', 'playerIdText', 'copyPlayerIdBtn', 'guestLoginBtn',
-  'friendsBtn', 'accountCoins', 'shopBtn',
+  'friendsBtn', 'accountCoins', 'shopBtn', 'viewToggle',
 ];
 const els = {};
 for (const id of IDS) els[id] = document.getElementById(id);
@@ -70,9 +71,10 @@ const TROPHY_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" s
 const state = {
   screen: 'menu',
   selectedMode: 'classic',
+  view3d: false,
   bonusUsed: false,
   world: null, terrain: null, miniBase: null,
-  renderer: null, menuRenderer: null, audio: null,
+  renderer: null, renderer3d: null, menuRenderer: null, audio: null,
   game: null,
   overlay: null,
   boardContext: 'menu',
@@ -720,6 +722,27 @@ function renderModePicker() {
   selectMode(state.selectedMode, { silent: true });
 }
 
+function renderViewToggle() {
+  if (!els.viewToggle) return;
+  els.viewToggle.querySelectorAll('.view-btn').forEach((btn) => {
+    const on = (btn.dataset.view === '3d') === !!state.view3d;
+    btn.classList.toggle('active', on);
+    btn.setAttribute('aria-checked', on ? 'true' : 'false');
+  });
+}
+
+function selectView(view) {
+  const next = view === '3d';
+  if (next && !state.renderer3d) {
+    showToast('مرورگر تو از نمای سه‌بعدی پشتیبانی نمی‌کند.');
+    return;
+  }
+  state.view3d = next;
+  if (state.profile) state.profile = saveProfile({ view3d: next });
+  renderViewToggle();
+  if (state.audio) { state.audio.unlock(); state.audio.play('click', { volume: 0.6 }); }
+}
+
 function missionRow(m) {
   const item = document.createElement('div');
   item.className = `mission-item${m.completed ? ' done' : ''}${m.claimed ? ' claimed' : ''}`;
@@ -1232,6 +1255,10 @@ function buildInput() {
   if (state.touch) {
     const av = inp.aimVec.active ? inp.aimVec : state.lastAimVec;
     aimVector = { x: av.x, y: av.y, active: true };
+  } else if (state.view3d && state.renderer3d && state.game && state.game.player) {
+    // 3D view: map the mouse onto the ground plane under the cursor.
+    const a = state.renderer3d.screenAim(inp.mouseX, inp.mouseY, state.game.player.x, state.game.player.y);
+    if (a) aimVector = a;
   }
   return {
     moveX: mx, moveY: my,
@@ -1526,6 +1553,11 @@ function setupMenuUI() {
   els.playerNameInput.addEventListener('blur', commitName);
 
   els.playBtn.addEventListener('click', () => startGame());
+  if (els.viewToggle) {
+    els.viewToggle.querySelectorAll('.view-btn').forEach((btn) => {
+      btn.addEventListener('click', () => selectView(btn.dataset.view));
+    });
+  }
   els.menuLeaderboardBtn.addEventListener('click', () => openLeaderboard('menu'));
   els.sideBoardBtn.addEventListener('click', () => openLeaderboard('menu'));
   els.friendsBtn.addEventListener('click', openFriends);
@@ -1856,6 +1888,13 @@ function startGame() {
     stopDuelLive();
   }
   state.renderer.resize(window.innerWidth, window.innerHeight);
+  state.view3d = !!(state.renderer3d && state.profile && state.profile.view3d);
+  if (state.renderer3d) {
+    state.renderer3d.resize(window.innerWidth, window.innerHeight);
+    state.renderer3d.quality = state.quality;
+  }
+  if (els.gameCanvas3d) els.gameCanvas3d.classList.toggle('hidden', !state.view3d);
+  els.gameCanvas.classList.toggle('hidden', state.view3d);
   state.lastFrame = performance.now();
   state.audio.startAmbient();
   updateHUD(state.game, 0.016, performance.now());
@@ -2036,7 +2075,8 @@ function frame(now) {
     // While an overlay or the end screen is open the canvas keeps its last
     // frame, so skip world rendering and HUD work until play resumes.
     if (!paused) {
-      state.renderer.render(g, now / 1000);
+      if (state.view3d && state.renderer3d) state.renderer3d.render(g, now / 1000);
+      else state.renderer.render(g, now / 1000);
       const every = state.quality === 'low' ? 3 : 2;
       if (state.frameCount % every === 0) drawMinimap(els.minimapCanvas, state.miniBase, g, now / 1000);
       updateCrosshair(g, now);
@@ -2053,7 +2093,7 @@ function frame(now) {
 // ---------------------------------------------------------------------------
 function applyQuality() {
   const dprCap = state.isTouchDevice ? 1.5 : 2;
-  for (const r of [state.renderer, state.menuRenderer]) {
+  for (const r of [state.renderer, state.menuRenderer, state.renderer3d]) {
     if (!r) continue;
     r.quality = state.quality;
     r.dprCap = dprCap;
@@ -2103,6 +2143,7 @@ function resizeAll() {
   const h = window.innerHeight;
   if (state.menuRenderer) state.menuRenderer.resize(w, h);
   if (state.renderer) state.renderer.resize(w, h);
+  if (state.renderer3d) state.renderer3d.resize(w, h);
   if (state.overlay === 'map' && state.game) drawTacticalMap(els.tacticalCanvas, state.terrain, state.game, performance.now() / 1000);
 }
 
@@ -2146,6 +2187,14 @@ async function boot() {
   state.miniBase = makeMiniBase(state.terrain, 480);
   state.menuRenderer = new MenuRenderer(els.menuCanvas, state.terrain, state.world);
   state.renderer = new GameRenderer(els.gameCanvas, state.terrain, state.miniBase);
+  try {
+    state.renderer3d = new Renderer3D(els.gameCanvas3d, state.terrain, state.world);
+  } catch (err) {
+    state.renderer3d = null;
+    console.warn('[ZONE99] 3D view unavailable', err);
+  }
+  state.view3d = !!(state.profile.view3d && state.renderer3d);
+  renderViewToggle();
   // Phones and low-power machines start on the light quality profile.
   const coarse = state.isTouchDevice || !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
   const lowEnd = coarse || (navigator.hardwareConcurrency || 8) <= 2 || (navigator.deviceMemory || 8) <= 2;
@@ -2169,7 +2218,7 @@ async function boot() {
     get state() { return state; },
     get game() { return state.game; },
     startGame, exitToMenu, openPause, openMap, openLeaderboard, closeOverlay, refreshLeaderboard, showEndScreen,
-    openMissions, selectMode, renderMissions,
+    openMissions, selectMode, selectView, renderMissions,
   };
 }
 

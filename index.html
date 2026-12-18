@@ -67,6 +67,11 @@
           <div class="deploy-box">
             <div class="mode-picker" id="modePicker" role="radiogroup" aria-label="حالت بازی"></div>
             <p class="mode-desc" id="modeDesc"></p>
+            <div class="view-toggle" id="viewToggle" role="radiogroup" aria-label="نمای بازی">
+              <span class="view-toggle-label">نمای بازی</span>
+              <button class="view-btn active" type="button" role="radio" aria-checked="true" data-view="2d">دوبعدی</button>
+              <button class="view-btn" type="button" role="radio" aria-checked="false" data-view="3d">مدل سه‌بعدی</button>
+            </div>
             <label class="name-field" for="playerNameInput">
               <span class="field-label">نام مبارز</span>
               <input id="playerNameInput" type="text" maxlength="20" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="نامت را وارد کن">
@@ -165,6 +170,7 @@
     <!-- ================================================================== -->
     <section id="gameScreen" class="screen game-screen hidden" aria-label="میدان نبرد">
       <canvas id="gameCanvas" class="game-canvas"></canvas>
+      <canvas id="gameCanvas3d" class="game-canvas hidden" aria-hidden="true"></canvas>
       <div class="vignette vignette-soft" aria-hidden="true"></div>
       <div id="hurtVignette" class="vignette vignette-hurt" aria-hidden="true"></div>
       <div id="zoneVignette" class="vignette vignette-zone" aria-hidden="true"></div>
@@ -470,6 +476,7 @@
               <div><b>۳. صدای شلیک لو می‌دهد</b><span>ربات‌های نزدیک صدای تیراندازی را می‌شنوند و به سمت صدا می‌آیند. جابه‌جا شو و از پوشش استفاده کن.</span></div>
               <div><b>۴. کمک‌هوایی را از دست نده</b><span>صندوق نارنجی یک اسلحهٔ افسانه‌ای، زره و درمان می‌دهد؛ اما تنها نیست.</span></div>
               <div><b>۵. حالت بازی و ماموریت روزانه</b><span>در منو یکی از چهار حالت کلاسیک، طوفان سریع، شکارچی یا هاردکور را انتخاب کن. هر روز سه ماموریت داری؛ با کامل کردنشان بستهٔ تدارکات بگیر.</span></div>
+              <div><b>۶. نمای سه‌بعدی</b><span>در منو «نمای بازی» را روی «مدل سه‌بعدی» بگذار تا همان نبرد و همان نقشه از نمای سه‌بعدی و از پشت سر بازیکن دیده شود. کنترل‌ها و نشانه‌گیری مثل نمای دوبعدی است.</span></div>
             </div>
           </section>
         </div>

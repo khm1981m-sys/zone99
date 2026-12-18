@@ -60,6 +60,7 @@ export function getProfile() {
     ownedSkins: Array.isArray(p.ownedSkins) ? p.ownedSkins.filter((x) => typeof x === 'string') : [],
     equippedSkin: typeof p.equippedSkin === 'string' ? p.equippedSkin : '',
     mode: typeof p.mode === 'string' && p.mode ? p.mode : 'classic',
+    view3d: !!p.view3d,
     playerId: typeof p.playerId === 'string' ? p.playerId : '',
     authToken: typeof p.authToken === 'string' ? p.authToken : '',
     authType: p.authType === 'google' ? 'google' : 'guest',

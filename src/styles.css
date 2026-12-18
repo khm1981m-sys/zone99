@@ -260,6 +260,15 @@ kbd {
 }
 .mode-btn.active strong { color: var(--mode-color, var(--lime)); }
 .mode-desc { font-size: 10.5px; line-height: 1.75; color: var(--muted); margin: 0 3px 8px; min-height: 2.4em; }
+.view-toggle { display: flex; align-items: center; gap: 5px; margin: 0 0 8px; }
+.view-toggle-label { font-size: 10.5px; color: var(--muted); margin-left: 4px; white-space: nowrap; }
+.view-btn {
+  flex: 1; padding: 6px 10px; border-radius: 10px; font-family: inherit; font-size: 11.5px; font-weight: 600;
+  color: var(--muted); background: rgba(255, 255, 255, 0.035); border: 1px solid var(--line);
+  cursor: pointer; transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.view-btn:hover { background: rgba(255, 255, 255, 0.06); border-color: var(--line-strong); }
+.view-btn.active { color: #d8ff3e; border-color: rgba(216, 255, 62, 0.55); background: rgba(216, 255, 62, 0.12); }
 .name-field {
   display: flex; align-items: center; gap: 10px; padding: 6px 12px; margin-bottom: 9px;
   background: rgba(255, 255, 255, 0.04); border: 1px solid var(--line); border-radius: 12px;
@@ -908,6 +917,8 @@ body.touch .pickup-key { display: none; }
   .mode-picker { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .mode-btn { padding: 6px 8px; }
   .mode-desc { min-height: 0; font-size: 10px; margin-bottom: 7px; }
+  .view-toggle { margin-bottom: 6px; }
+  .view-btn { padding: 5px 8px; font-size: 11px; }
   .name-field { padding: 5px 10px; margin-bottom: 8px; }
   .field-label { font-size: 10px; padding-left: 8px; }
   .name-field input { font-size: 13.5px; }
