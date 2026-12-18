@@ -5,7 +5,7 @@ import { faNum, uid } from './utils.js';
 import { apiUrl } from './api.js';
 
 const PROFILE_KEY = 'zone99.profile.v1';
-const LOCAL_BOARD_KEY = 'zone99.leaderboard.v1';
+const LOCAL_BOARD_KEY = 'zone99.leaderboard.v2';
 // Online leaderboard API. The same Worker also serves the preview site; GitHub
 // Pages calls it from another origin (CORS is enabled on the Worker).
 const API_URL = apiUrl('leaderboard');

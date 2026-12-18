@@ -761,12 +761,15 @@ async function handlePostScore(request, env) {
   }
 
   const submittedBy = normalizePlayerId(body.playerId);
-  let playerIdToStore = null;
+  // Every finished match goes on the board, even when the player row has not
+  // been created yet (a valid player ID is enough).
+  const playerIdToStore = submittedBy;
   if (submittedBy) {
     const playerExists = await env.DB.prepare('SELECT id FROM players WHERE id = ?1').bind(submittedBy).first();
-    if (playerExists) playerIdToStore = submittedBy;
-    await env.DB.prepare('UPDATE players SET best_score = MAX(best_score, ?2), updated_at = ?3 WHERE id = ?1')
-      .bind(submittedBy, score, now).run();
+    if (playerExists) {
+      await env.DB.prepare('UPDATE players SET best_score = MAX(best_score, ?2), updated_at = /3 WHERE id = ?1')
+        .bind(submittedBy, score, now).run();
+    }
   }
 
   const inserted = await env.DB.prepare(

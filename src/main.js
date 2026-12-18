@@ -2026,7 +2026,7 @@ function showEndScreen(result) {
     });
   }
 
-  submitScore({ ...result, playerId: state.profile.playerId }).then((res) => {
+  submitScore({ ...result, playerId: getProfile().playerId }).then((res) => {
     if (state.end.result !== result) return;
     if (res.ok) {
       els.endSubmit.className = 'end-submit ok';
