@@ -1,0 +1,27 @@
+name: Apply 3D view patch
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v5
+        with:
+          ref: main
+      - name: Apply patch parts
+        run: |
+          set -euo pipefail
+          cat .github/patch3d/part*.b64 | tr -d '\n' | base64 -d | gunzip > /tmp/patch.diff
+          git apply --whitespace=nowarn /tmp/patch.diff
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git rm -r .github/patch3d .github/workflows/patch-3d.yml
+          git add -A src index.html
+          git commit -m "feat: 3D view of the game with a menu toggle"
+          git push origin HEAD:main
