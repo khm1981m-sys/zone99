@@ -1083,18 +1083,18 @@ body.touch .pickup-key { display: none; }
 /* ==========================================================================
    Account panel + friends
    ========================================================================== */
-.account-panel { padding: 14px 16px 15px; display: flex; flex-direction: column; gap: 10px; }
-.account-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.account-who { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.account-kind { font-size: 10px; font-weight: 700; color: var(--lime); }
-.account-panel.google .account-kind { color: var(--cyan); }
-.account-who strong { font-size: 15px; font-weight: 800; color: #f2efe4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.account-id-row { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 12px; background: rgba(255, 255, 255, 0.035); border: 1px solid var(--line); }
-.account-id-row .kicker { flex: none; margin-bottom: 0; }
-.player-id { flex: 1; min-width: 0; font-family: var(--font-en); font-size: 18px; font-weight: 800; letter-spacing: 0.07em; color: var(--lime); text-align: left; }
-.account-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
-.account-actions .btn { flex: 1 1 auto; }
-.google-wrap { display: flex; align-items: center; min-height: 34px; max-width: 100%; }
+.account-bar { display: flex; flex-direction: column; gap: 8px; padding: 9px 10px; margin-bottom: 9px; border-radius: 14px; background: rgba(255, 255, 255, 0.035); border: 1px solid var(--line); }
+.account-head { display: flex; align-items: center; justify-content: space-between; gap: 8px 10px; flex-wrap: wrap; }
+.account-who { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.account-kind { font-size: 9.5px; font-weight: 700; color: var(--lime); }
+.account-bar.google .account-kind { color: var(--cyan); }
+.account-who strong { font-size: 13px; font-weight: 800; color: #f2efe4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.account-id-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.account-id-row .kicker { flex: none; margin-bottom: 0; font-size: 9.5px; color: var(--muted); }
+.player-id { flex: 1; min-width: 0; font-family: var(--font-en); font-size: 17px; font-weight: 800; letter-spacing: 0.06em; color: var(--lime); text-align: left; white-space: nowrap; }
+.account-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.account-actions .btn { flex: 1 1 auto; padding: 7px 10px; font-size: 11.5px; }
+.google-wrap { display: flex; align-items: center; min-height: 32px; max-width: 100%; flex: 1 1 auto; justify-content: center; }
 .google-wrap.hidden { display: none; }
 
 .friends-card { width: min(640px, 100%); }
