@@ -347,8 +347,11 @@ async function handleAddFriend(request, env, me) {
     return json({ error: 'friend_limit', message: 'Friend list is full' }, 400);
   }
   const now = Date.now();
+  // Friendships are mutual: both players see each other after one adds the other.
   await env.DB.prepare('INSERT OR IGNORE INTO friends (player_id, friend_id, created_at) VALUES (?1, ?2, ?3)')
     .bind(me.id, friendId, now).run();
+  await env.DB.prepare('INSERT OR IGNORE INTO friends (player_id, friend_id, created_at) VALUES (?1, ?2, ?3)')
+    .bind(friendId, me.id, now).run();
   return json({ ok: true, friend: { id: friend.id, name: friend.name, bestScore: Number(friend.best_score) || 0, addedAt: now } }, 201);
 }
 
@@ -357,7 +360,8 @@ async function handleRemoveFriend(env, me, rawId) {
   try { decoded = decodeURIComponent(rawId); } catch (err) { /* keep raw */ }
   const friendId = normalizePlayerId(decoded);
   if (!friendId) return json({ error: 'invalid_player_id', message: 'Player ID looks like Z99-XXXXXX' }, 400);
-  await env.DB.prepare('DELETE FROM friends WHERE player_id = ?1 AND friend_id = ?2').bind(me.id, friendId).run();
+  await env.DB.prepare('DELETE FROM friends WHERE (player_id = ?1 AND friend_id = ?2) OR (player_id = ?2 AND friend_id = ?1)')
+    .bind(me.id, friendId).run();
   return json({ ok: true });
 }
 
