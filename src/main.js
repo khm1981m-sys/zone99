@@ -71,7 +71,7 @@ const state = {
   overlay: null,
   boardContext: 'menu',
   profile: null,
-  board: { entries: [], total: 0, offline: false, loading: false, updatedAt: 0 },
+  board: { entries: [], total: 0, offline: false, loading: false, updatedAt: 0, period: 'daily' },
   friends: { list: [], loading: false, error: null },
   isTouchDevice: false,
   touch: false,
@@ -288,6 +288,9 @@ function renderMenuBoard() {
 }
 
 function renderFullBoard() {
+  document.querySelectorAll('.board-period').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.period === (state.board.period || 'daily'));
+  });
   const b = state.board;
   const list = els.boardFullList;
   list.replaceChildren();
@@ -313,20 +316,21 @@ function renderFullBoard() {
   }
 }
 
-async function refreshLeaderboard(force = false) {
+async function refreshLeaderboard(force = false, period = state.board.period || 'daily') {
   const b = state.board;
   if (b.loading) return;
-  if (!force && b.updatedAt && Date.now() - b.updatedAt < 12000) return;
+  if (!force && b.period === period && b.updatedAt && Date.now() - b.updatedAt < 12000) return;
   b.loading = true;
+  b.period = period;
   renderMenuBoard();
   if (state.overlay === 'leaderboard') renderFullBoard();
   let res;
   try {
-    res = await fetchLeaderboard();
+    res = await fetchLeaderboard(period);
   } catch (err) {
     res = { entries: [], total: 0, offline: true };
   }
-  state.board = { ...res, loading: false, updatedAt: Date.now() };
+  state.board = { ...res, loading: false, updatedAt: Date.now(), period: res.period || period };
   renderMenuBoard();
   if (state.overlay === 'leaderboard') renderFullBoard();
 }
@@ -1310,7 +1314,14 @@ function setupMenuUI() {
   els.restartBtn.addEventListener('click', () => startGame());
   els.exitToMenuBtn.addEventListener('click', exitToMenu);
   els.boardCloseBtn.addEventListener('click', closeOverlay);
-  els.boardRefreshBtn.addEventListener('click', () => refreshLeaderboard(true));
+  els.boardRefreshBtn.addEventListener('click', () => refreshLeaderboard(true, state.board.period || 'daily'));
+  document.querySelectorAll('.board-period').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const period = btn.dataset.period;
+      if (!period) return;
+      refreshLeaderboard(true, period);
+    });
+  });
   els.mapCloseBtn.addEventListener('click', closeOverlay);
   els.guideCloseBtn.addEventListener('click', closeOverlay);
   els.playAgainBtn.addEventListener('click', () => startGame());

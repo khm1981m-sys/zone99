@@ -140,9 +140,10 @@ async function fetchWithTimeout(url, options = {}, ms = 4500) {
   }
 }
 
-export async function fetchLeaderboard() {
+export async function fetchLeaderboard(period = 'daily') {
+  const p = ['daily', 'monthly', 'yearly', 'all'].includes(String(period)) ? period : 'daily';
   try {
-    const res = await fetchWithTimeout(`${API_URL}?limit=50`, { headers: { Accept: 'application/json' }, cache: 'no-store' }, 4500);
+    const res = await fetchWithTimeout(`${API_URL}?limit=50&period=${encodeURIComponent(p)}`, { headers: { Accept: 'application/json' }, cache: 'no-store' }, 4500);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const ct = res.headers.get('content-type') || '';
     if (!ct.includes('application/json')) throw new Error('Not JSON');

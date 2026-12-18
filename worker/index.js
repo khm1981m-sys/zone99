@@ -149,7 +149,11 @@ async function uniquePlayerId(env) {
 async function ensureSchema(env) {
   if (!env || !env.DB) throw new Error('D1 binding "DB" is not configured');
   if (!schemaReady) {
-    schemaReady = env.DB.batch([
+    schemaReady = (async () => {
+      // Existing deployments created the scores table before player_id existed;
+      // add the column lazily so old databases keep working.
+      try { await env.DB.prepare('ALTER TABLE scores ADD COLUMN player_id TEXT').run(); } catch (err) { /* column already exists */ }
+      await env.DB.batch([
       env.DB.prepare(`CREATE TABLE IF NOT EXISTS scores (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         match_id TEXT NOT NULL UNIQUE,
@@ -161,9 +165,11 @@ async function ensureSchema(env) {
         damage INTEGER NOT NULL,
         survived INTEGER NOT NULL,
         created_at INTEGER NOT NULL,
-        ip_hash TEXT
+        ip_hash TEXT,
+        player_id TEXT
       )`),
       env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_scores_rank ON scores(score DESC, kills DESC, created_at ASC)'),
+      env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_scores_player ON scores(player_id, created_at)'),
       env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_scores_recent ON scores(created_at DESC)'),
       env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_scores_ip ON scores(ip_hash, created_at)'),
       env.DB.prepare(`CREATE TABLE IF NOT EXISTS players (
@@ -184,10 +190,11 @@ async function ensureSchema(env) {
         created_at INTEGER NOT NULL,
         PRIMARY KEY (player_id, friend_id)
       )`),
-    ]).catch((err) => {
-      schemaReady = null;
-      throw err;
-    });
+    ]);
+  })().catch((err) => {
+    schemaReady = null;
+    throw err;
+  });
   }
   return schemaReady;
 }
@@ -210,24 +217,41 @@ function rowToEntry(row, rank) {
 async function computeRank(env, score, kills, createdAt) {
   const row = await env.DB.prepare(
     `SELECT COUNT(*) AS n FROM scores
-     WHERE score > ?1 OR (score = ?1 AND kills > ?2) OR (score = ?1 AND kills = ?2 AND created_at < ?3)`
+     WHERE player_id IS NOT NULL AND (score > ?1 OR (score = ?1 AND kills > ?2) OR (score = ?1 AND kills = ?2 AND created_at < ?3))`
   ).bind(score, kills, createdAt).first();
   return (row && Number(row.n) ? Number(row.n) : 0) + 1;
+}
+
+function periodStart(period) {
+  const now = new Date();
+  if (period === 'daily') {
+    return Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  }
+  if (period === 'monthly') {
+    return Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1);
+  }
+  if (period === 'yearly') {
+    return Date.UTC(now.getUTCFullYear(), 0, 1);
+  }
+  return 0;
 }
 
 async function handleGetLeaderboard(env, url) {
   await ensureSchema(env);
   const limit = clampInt(url.searchParams.get('limit') || 50, 1, 100, 50);
+  const periodRaw = String(url.searchParams.get('period') || 'daily').toLowerCase();
+  const period = ['daily', 'monthly', 'yearly', 'all'].includes(periodRaw) ? periodRaw : 'daily';
+  const since = period === 'all' ? 0 : periodStart(period);
   const [list, count] = await Promise.all([
     env.DB.prepare(
       `SELECT id, name, score, kills, placement, result, damage, survived, created_at
-       FROM scores ORDER BY score DESC, kills DESC, created_at ASC LIMIT ?1`
-    ).bind(limit).all(),
-    env.DB.prepare('SELECT COUNT(*) AS n FROM scores').first(),
+       FROM scores WHERE player_id IS NOT NULL AND created_at >= ?2 ORDER BY score DESC, kills DESC, created_at ASC LIMIT ?1`
+    ).bind(limit, since).all(),
+    env.DB.prepare('SELECT COUNT(*) AS n FROM scores WHERE player_id IS NOT NULL AND created_at >= ?1').bind(since).first(),
   ]);
   const rows = (list && list.results) || [];
   const entries = rows.map((row, i) => rowToEntry(row, i + 1));
-  return json({ entries, total: count && Number(count.n) ? Number(count.n) : entries.length, updatedAt: Date.now() });
+  return json({ entries, total: count && Number(count.n) ? Number(count.n) : entries.length, updatedAt: Date.now(), period });
 }
 
 async function requirePlayer(request, env) {
@@ -407,27 +431,30 @@ async function handlePostScore(request, env) {
   ).bind(matchId).first();
   if (existing) {
     const rank = await computeRank(env, existing.score, existing.kills, existing.created_at);
-    const total = await env.DB.prepare('SELECT COUNT(*) AS n FROM scores').first();
+    const total = await env.DB.prepare('SELECT COUNT(*) AS n FROM scores WHERE player_id IS NOT NULL').first();
     return json({ ok: true, duplicate: true, entry: rowToEntry(existing, rank), rank, total: total ? Number(total.n) : 1 });
   }
 
-  const inserted = await env.DB.prepare(
-    `INSERT INTO scores (match_id, name, score, kills, placement, result, damage, survived, created_at, ip_hash)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)`
-  ).bind(matchId, name, score, kills, placement, result, damage, survived, now, ipHash).run();
-
   const submittedBy = normalizePlayerId(body.playerId);
+  let playerIdToStore = null;
   if (submittedBy) {
+    const playerExists = await env.DB.prepare('SELECT id FROM players WHERE id = ?1').bind(submittedBy).first();
+    if (playerExists) playerIdToStore = submittedBy;
     await env.DB.prepare('UPDATE players SET best_score = MAX(best_score, ?2), updated_at = ?3 WHERE id = ?1')
       .bind(submittedBy, score, now).run();
   }
+
+  const inserted = await env.DB.prepare(
+    `INSERT INTO scores (match_id, name, score, kills, placement, result, damage, survived, created_at, ip_hash, player_id)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)`
+  ).bind(matchId, name, score, kills, placement, result, damage, survived, now, ipHash, playerIdToStore).run();
 
   const row = {
     id: inserted && inserted.meta ? inserted.meta.last_row_id : null,
     name, score, kills, placement, result, damage, survived, created_at: now,
   };
   const rank = await computeRank(env, score, kills, now);
-  const total = await env.DB.prepare('SELECT COUNT(*) AS n FROM scores').first();
+  const total = await env.DB.prepare('SELECT COUNT(*) AS n FROM scores WHERE player_id IS NOT NULL').first();
   return json({ ok: true, entry: rowToEntry(row, rank), rank, total: total ? Number(total.n) : 1 }, 201);
 }
 

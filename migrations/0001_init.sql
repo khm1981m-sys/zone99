@@ -10,7 +10,8 @@ CREATE TABLE IF NOT EXISTS scores (
   damage INTEGER NOT NULL,
   survived INTEGER NOT NULL,
   created_at INTEGER NOT NULL,
-  ip_hash TEXT
+  ip_hash TEXT,
+  player_id TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_scores_rank ON scores(score DESC, kills DESC, created_at ASC);
 CREATE INDEX IF NOT EXISTS idx_scores_recent ON scores(created_at DESC);
