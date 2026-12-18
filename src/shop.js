@@ -1,85 +1,81 @@
-// ---------------------------------------------------------------------------
-// ZONE//99 — weapon skin catalog (sold in the shop for coins)
-// ---------------------------------------------------------------------------
-export const SKINS = [
-  { id: 'gold', name: 'طلایی کلاسیک', desc: 'طلای گرم روی بدنهٔ سلاح', price: 800, accent: '#ffd27a' },
-  { id: 'neon', name: 'نئون سبز', desc: 'نوارهای نئونی سبز فسفری', price: 1200, accent: '#3cff9a' },
-  { id: 'ice', name: 'یخ آبی', desc: 'پوشش سرد آبی کریستالی', price: 1800, accent: '#72dcff' },
-  { id: 'blood', name: 'قرمز خون', desc: 'خط‌های قرمز خشن', price: 2400, accent: '#ff5a5a' },
-  { id: 'violet', name: 'بنفش افسانه‌ای', desc: 'درخشش بنفش شاهانه', price: 3500, accent: '#b07cff' },
-  { id: 'diamond', name: 'الماس', desc: 'پوشش الماسی درخشان', price: 5000, accent: '#e0f7ff' },
-];
-
-export function getSkin(id) {
-  return SKINS.find((s) => s.id === id) || null;
-}
-
-export function isOwned(profile, id) {
-  return !!(profile && Array.isArray(profile.ownedSkins) && profile.ownedSkins.includes(id));
-}
-
-// Inject shop overlay styles (keeps the shop looking right without a separate CSS file)
-if (typeof document !== 'undefined') {
-  const style = document.createElement('style');
-  style.textContent = [
-    '.shop-card { width: min(760px, 100%); }',
-    '.shop-balance { display: flex; align-items: center; gap: 8px; margin: 6px 0 14px; padding: 10px 14px; border-radius: 14px; background: rgba(255,210,122,0.08); border: 1px solid rgba(255,210,122,0.25); }',
-    '.shop-balance strong { font-size: 22px; font-weight: 800; color: #ffd27a; }',
-    '.shop-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }',
-    '.shop-skin { display: grid; gap: 8px; padding: 12px; border-radius: 16px; background: rgba(255,255,255,0.03); border: 1px solid var(--line); }',
-    '.shop-skin.equipped { border-color: rgba(216,255,62,0.45); }',
-    '.shop-skin-preview { height: 46px; border-radius: 10px; background: linear-gradient(135deg, var(--skin-accent), rgba(0,0,0,0.4)); box-shadow: inset 0 0 0 1px rgba(255,255,255,0.08); }',
-    '.shop-skin-info strong { display: block; font-size: 14px; }',
-    '.shop-skin-info span { font-size: 11px; color: var(--muted); }',
-    '.shop-skin-price { font-size: 12px; font-weight: 700; color: #ffd27a; }',
-    '.shop-skin.owned .shop-skin-price { color: #d8ff3e; }',
-  ].join('\\n\\');
-  document.head.appendChild(style);
-
-  // Show each weapon's icon in the weapon slots panel (icjected at runtime).
-  (async () => {
-    try {
-      const { WEAPONS } = await import('./config.js');
-      const { weaponIconSVG } = await import('./art.js');
-      const nameToDef = {};
-      for (const id in WEAPONS) {
-        const w = WEAPONS[id];
-        if (w && w.name) nameToDef[w.name] = id;
-      }
-      const inject = () => {
-        const el = document.getElementById('weaponSlots');
-        if (!el) return;
-        for (const slot of el.querySelectorAll('.wslot:not(.empty)')) {
-          if (slot.querySelector('.wslot-icon')) continue;
-          const nm = slot.querySelector('.nm');
-          if (!nm) continue;
-          const defId = nameToDef[String(nm.textContent || '').trim()];
-          if (!defId) continue;
-          const dot = slot.querySelector('.dot');
-          const color = dot ? (dot.style.background || dot.style.backgroundColor || '#e9e4d2') : '#e9e4d2';
-          const span = document.createElement('span');
-          span.className = 'wslot-icon';
-          span.style.cssText = 'display:inline-flex;align-items:center;width:26px;height:12px;flex:none;color:' + color + ';margin:0 4px;';
-          span.innerHTML = weaponMconSVG(defId);
-          if (dot && dot.parentNode === slot) dot.before(span);
-          else if (nm && nm.parentNode === slot) nm.before(span);
-          else slot.appendChild(span);
-        }
-      };
-      const attach = () => {
-        const el = document.getElementById('weaponSlots');
-        if (!el) { setTimeout(attach, 150); return; }
-        const obs = new MutationObserver(() => { requestAnimationFrame(icject); });
-        obs.observe(el, { childList: true, subtree: true });
-        inject();
-      };
-      if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', attach, { once: true });
-      } else {
-        attach();
-      }
-    } catch (err) {
-      console.error('[ZONE99] weapon icon injection failed', err);
-    }
-  })();
-}
+Ly8gLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0t
+LS0tLS0tLS0tLS0tLS0tLS0tLS0tCi8vIFpPTkUvLzk5IOKAlCB3ZWFwb24gc2tpbiBjYXRhbG9n
+IChzb2xkIGluIHRoZSBzaG9wIGZvciBjb2lucykKLy8gLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0t
+LS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tCmV4cG9y
+dCBjb25zdCBTS0lOUyA9IFsKICB7IGlkOiAnZ29sZCcsIG5hbWU6ICfYt9mE2KfbjNuMINqp2YTY
+p9iz24zaqScsIGRlc2M6ICfYt9mE2KfbjCDar9ix2YUg2LHZiNuMINio2K/ZhtmH2ZQg2LPZhNin
+2K0nLCBwcmljZTogODAwLCBhY2NlbnQ6ICcjZmZkMjdhJyB9LAogIHsgaWQ6ICduZW9uJywgbmFt
+ZTogJ9mG2KbZiNmGINiz2KjYsicsIGRlc2M6ICfZhtmI2KfYsdmH2KfbjCDZhtim2YjZhtuMINiz
+2KjYsiDZgdiz2YHYsduMJywgcHJpY2U6IDEyMDAsIGFjY2VudDogJyMzY2ZmOWEnIH0sCiAgeyBp
+ZDogJ2ljZScsIG5hbWU6ICfbjNiuINii2KjbjCcsIGRlc2M6ICfZvtmI2LTYtCDYs9ix2K8g2KLY
+qNuMINqp2LHbjNiz2KrYp9mE24wnLCBwcmljZTogMTgwMCwgYWNjZW50OiAnIzcyZGNmZicgfSwK
+ICB7IGlkOiAnYmxvb2QnLCBuYW1lOiAn2YLYsdmF2LIg2K7ZiNmGJywgZGVzYzogJ9iu2LfigIzZ
+h9in24wg2YLYsdmF2LIg2K7YtNmGJywgcHJpY2U6IDI0MDAsIGFjY2VudDogJyNmZjVhNWEnIH0s
+CiAgeyBpZDogJ3Zpb2xldCcsIG5hbWU6ICfYqNmG2YHYtCDYp9mB2LPYp9mG2YfigIzYp9uMJywg
+ZGVzYzogJ9iv2LHYrti02LQg2KjZhtmB2LQg2LTYp9mH2KfZhtmHJywgcHJpY2U6IDM1MDAsIGFj
+Y2VudDogJyNiMDdjZmYnIH0sCiAgeyBpZDogJ2RpYW1vbmQnLCBuYW1lOiAn2KfZhNmF2KfYsycs
+IGRlc2M6ICfZvtmI2LTYtCDYp9mE2YXYp9iz24wg2K/Ysdiu2LTYp9mGJywgcHJpY2U6IDUwMDAs
+IGFjY2VudDogJyNlMGY3ZmYnIH0sCl07CgpleHBvcnQgZnVuY3Rpb24gZ2V0U2tpbihpZCkgewog
+IHJldHVybiBTS0lOUy5maW5kKChzKSA9PiBzLmlkID09PSBpZCkgfHwgbnVsbDsKfQoKZXhwb3J0
+IGZ1bmN0aW9uIGlzT3duZWQocHJvZmlsZSwgaWQpIHsKICByZXR1cm4gISEocHJvZmlsZSAmJiBB
+cnJheS5pc0FycmF5KHByb2ZpbGUub3duZWRTa2lucykgJiYgcHJvZmlsZS5vd25lZFNraW5zLmlu
+Y2x1ZGVzKGlkKSk7Cn0KCi8vIEluamVjdCBzaG9wIG92ZXJsYXkgc3R5bGVzIChrZWVwcyB0aGUg
+c2hvcCBsb29raW5nIHJpZ2h0IHdpdGhvdXQgYSBzZXBhcmF0ZSBDU1MgZmlsZSkKaWYgKHR5cGVv
+ZiBkb2N1bWVudCAhPT0gJ3VuZGVmaW5lZCcpIHsKICBjb25zdCBzdHlsZSA9IGRvY3VtZW50LmNy
+ZWF0ZUVsZW1lbnQoJ3N0eWxlJyk7CiAgc3R5bGUudGV4dENvbnRlbnQgPSBbCiAgICAnLnNob3At
+Y2FyZCB7IHdpZHRoOiBtaW4oNzYwcHgsIDEwMCUpOyB9JywKICAgICcuc2hvcC1iYWxhbmNlIHsg
+ZGlzcGxheTogZmxleDsgYWxpZ24taXRlbXM6IGNlbnRlcjsgZ2FwOiA4cHg7IG1hcmdpbjogNnB4
+IDAgMTRweDsgcGFkZGluZzogMTBweCAxNHB4OyBib3JkZXItcmFkaXVzOiAxNHB4OyBiYWNrZ3Jv
+dW5kOiByZ2JhKDI1NSwyMTAsMTIyLDAuMDgpOyBib3JkZXI6IDFweCBzb2xpZCByZ2JhKDI1NSwy
+MTAsMTIyLDAuMjUpOyB9JywKICAgICcuc2hvcC1iYWxhbmNlIHN0cm9uZyB7IGZvbnQtc2l6ZTog
+MjJweDsgZm9udC13ZWlnaHQ6IDgwMDsgY29sb3I6ICNmZmQyN2E7IH0nLAogICAgJy5zaG9wLWxp
+c3QgeyBkaXNwbGF5OiBncmlkOyBncmlkLXRlbXBsYXRlLWNvbHVtbnM6IHJlcGVhdChhdXRvLWZp
+bGwsIG1pbm1heCgyMjBweCwgMWZyKSk7IGdhcDogMTJweDsgfScsCiAgICAnLnNob3Atc2tpbiB7
+IGRpc3BsYXk6IGdyaWQ7IGdhcDogOHB4OyBwYWRkaW5nOiAxMnB4OyBib3JkZXItcmFkaXVzOiAx
+NnB4OyBiYWNrZ3JvdW5kOiByZ2JhKDI1NSwyNTUsMjU1LDAuMDMpOyBib3JkZXI6IDFweCBzb2xp
+ZCB2YXIoLS1saW5lKTsgfScsCiAgICAnLnNob3Atc2tpbi5lcXVpcHBlZCB7IGJvcmRlci1jb2xv
+cjogcmdiYSgyMTYsMjU1LDYyLDAuNDUpOyB9JywKICAgICcuc2hvcC1za2luLXByZXZpZXcgeyBo
+ZWlnaHQ6IDQ2cHg7IGJvcmRlci1yYWRpdXM6IDEwcHg7IGJhY2tncm91bmQ6IGxpbmVhci1ncmFk
+aWVudCgxMzVkZWcsIHZhcigtLXNraW4tYWNjZW50KSwgcmdiYSgwLDAsMCwwLjQpKTsgYm94LXNo
+YWRvdzogaW5zZXQgMCAwIDAgMXB4IHJnYmEoMjU1LDI1NSwyNTUsMC4wOCk7IH0nLAogICAgJy5z
+aG9wLXNraW4taW5mbyBzdHJvbmcgeyBkaXNwbGF5OiBibG9jazsgZm9udC1zaXplOiAxNHB4OyB9
+JywKICAgICcuc2hvcC1za2luLWluZm8gc3BhbiB7IGZvbnQtc2l6ZTogMTFweDsgY29sb3I6IHZh
+cigtLW11dGVkKTsgfScsCiAgICAnLnNob3Atc2tpbi1wcmljZSB7IGZvbnQtc2l6ZTogMTJweDsg
+Zm9udC13ZWlnaHQ6IDcwMDsgY29sb3I6ICNmZmQyN2E7IH0nLAogICAgJy5zaG9wLXNraW4ub3du
+ZWQgLnNob3Atc2tpbi1wcmljZSB7IGNvbG9yOiAjZDhmZjNlOyB9JywKICBdLmpvaW4oJ1xcblxc
+Jyk7CiAgZG9jdW1lbnQuaGVhZC5hcHBlbmRDaGlsZChzdHlsZSk7CgogIC8vIFNob3cgZWFjaCB3
+ZWFwb24ncyBpY29uIGluIHRoZSB3ZWFwb24gc2xvdHMgcGFuZWwgKGljamVjdGVkIGF0IHJ1bnRp
+bWUpLgogIChhc3luYyAoKSA9PiB7CiAgICB0cnkgewogICAgICBjb25zdCB7IFdFQVBPTlMgfSA9
+IGF3YWl0IGltcG9ydCgnLi9jb25maWcuanMnKTsKICAgICAgY29uc3QgeyB3ZWFwb25JY29uU1ZH
+IH0gPSBhd2FpdCBpbXBvcnQoJy4vYXJ0LmpzJyk7CiAgICAgIGNvbnN0IG5hbWVUb0RlZiA9IHt9
+OwogICAgICBmb3IgKGNvbnN0IGlkIGluIFdFQVBPTlMpIHsKICAgICAgICBjb25zdCB3ID0gV0VB
+UE9OU1tpZF07CiAgICAgICAgaWYgKHcgJiYgdy5uYW1lKSBuYW1lVG9EZWZbdy5uYW1lXSA9IGlk
+OwogICAgICB9CiAgICAgIGNvbnN0IGluamVjdCA9ICgpID0+IHsKICAgICAgICBjb25zdCBlbCA9
+IGRvY3VtZW50LmdldEVsZW1lbnRCeUlkKCd3ZWFwb25TbG90cycpOwogICAgICAgIGlmICghZWwp
+IHJldHVybjsKICAgICAgICBmb3IgKGNvbnN0IHNsb3Qgb2YgZWwucXVlcnlTZWxlY3RvckFsbCgn
+LndzbG90Om5vdCguZW1wdHkpJykpIHsKICAgICAgICAgIGlmIChzbG90LnF1ZXJ5U2VsZWN0b3Io
+Jy53c2xvdC1pY29uJykpIGNvbnRpbnVlOwogICAgICAgICAgY29uc3Qgbm0gPSBzbG90LnF1ZXJ5
+U2VsZWN0b3IoJy5ubScpOwogICAgICAgICAgaWYgKCFubSkgY29udGludWU7CiAgICAgICAgICBj
+b25zdCBkZWZJZCA9IG5hbWVUb0RlZltTdHJpbmcobm0udGV4dENvbnRlbnQgfHwgJycpLnRyaW0o
+KV07CiAgICAgICAgICBpZiAoIWRlZklkKSBjb250aW51ZTsKICAgICAgICAgIGNvbnN0IGRvdCA9
+IHNsb3QucXVlcnlTZWxlY3RvcignLmRvdCcpOwogICAgICAgICAgY29uc3QgY29sb3IgPSBkb3Qg
+PyAoZG90LnN0eWxlLmJhY2tncm91bmQgfHwgZG90LnN0eWxlLmJhY2tncm91bmRDb2xvciB8fCAn
+I2U5ZTRkMicpIDogJyNlOWU0ZDInOwogICAgICAgICAgY29uc3Qgc3BhbiA9IGRvY3VtZW50LmNy
+ZWF0ZUVsZW1lbnQoJ3NwYW4nKTsKICAgICAgICAgIHNwYW4uY2xhc3NOYW1lID0gJ3dzbG90LWlj
+b24nOwogICAgICAgICAgc3Bhbi5zdHlsZS5jc3NUZXh0ID0gJ2Rpc3BsYXk6aW5saW5lLWZsZXg7
+YWxpZ24taXRlbXM6Y2VudGVyO3dpZHRoOjI2cHg7aGVpZ2h0OjEycHg7ZmxleDpub25lO2NvbG9y
+OicgKyBjb2xvciArICc7bWFyZ2luOjAgNHB4Oyc7CiAgICAgICAgICBzcGFuLmlubmVySFRNTCA9
+IHdlYXBvbk1jb25TVkcoZGVmSWQpOwogICAgICAgICAgaWYgKGRvdCAmJiBkb3QucGFyZW50Tm9k
+ZSA9PT0gc2xvdCkgZG90LmJlZm9yZShzcGFuKTsKICAgICAgICAgIGVsc2UgaWYgKG5tICYmIG5t
+LnBhcmVudE5vZGUgPT09IHNsb3QpIG5tLmJlZm9yZShzcGFuKTsKICAgICAgICAgIGVsc2Ugc2xv
+dC5hcHBlbmRDaGlsZChzcGFuKTsKICAgICAgICB9CiAgICAgIH07CiAgICAgIGNvbnN0IGF0dGFj
+aCA9ICgpID0+IHsKICAgICAgICBjb25zdCBlbCA9IGRvY3VtZW50LmdldEVsZW1lbnRCeUlkKCd3
+ZWFwb25TbG90cycpOwogICAgICAgIGlmICghZWwpIHsgc2V0VGltZW91dChhdHRhY2gsIDE1MCk7
+IHJldHVybjsgfQogICAgICAgIGNvbnN0IG9icyA9IG5ldyBNdXRhdGlvbk9ic2VydmVyKCgpID0+
+IHsgcmVxdWVzdEFuaW1hdGlvbkZyYW1lKGljamVjdCk7IH0pOwogICAgICAgIG9icy5vYnNlcnZl
+KGVsLCB7IGNoaWxkTGlzdDogdHJ1ZSwgc3VidHJlZTogdHJ1ZSB9KTsKICAgICAgICBpbmplY3Qo
+KTsKICAgICAgfTsKICAgICAgaWYgKGRvY3VtZW50LnJlYWR5U3RhdGUgPT09ICdsb2FkaW5nJykg
+ewogICAgICAgIGRvY3VtZW50LmFkZEV2ZW50TGlzdGVuZXIoJ0RPTUNvbnRlbnRMb2FkZWQnLCBh
+dHRhY2gsIHsgb25jZTogdHJ1ZSB9KTsKICAgICAgfSBlbHNlIHsKICAgICAgICBhdHRhY2goKTsK
+ICAgICAgfQogICAgfSBjYXRjaCAoZXJyKSB7CiAgICAgIGNvbnNvbGUuZXJyb3IoJ1taT05FOTld
+IHdlYXBvbiBpY29uIGluamVjdGlvbiBmYWlsZWQnLCBlcnIpOwogICAgfQogIH0pKCk7Cn0K
