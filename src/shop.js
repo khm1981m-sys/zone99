@@ -1,6 +1,6 @@
-// ----------------------------------------------------------------------------
-// Zone99 — weapon skin catalog (sold in the shop for coins)
-// ----------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// ZONE//99 — weapon skin catalog (sold in the shop for coins)
+// ---------------------------------------------------------------------------
 export const SKINS = [
   { id: 'gold', name: 'طلایی کلاسیک', desc: 'طلای گرم روی بدنهٔ سلاح', price: 800, accent: '#ffd27a' },
   { id: 'neon', name: 'نئون سبز', desc: 'نوارهای نئونی سبز فسفری', price: 1200, accent: '#3cff9a' },
@@ -44,7 +44,7 @@ if (typeof document !== 'undefined') {
       const nameToDef = {};
       for (const id in WEAPONS) {
         const w = WEAPONS[id];
-        if (w && w.name) nameToDefw.name] = id;
+        if (w && w.name) nameToDef[w.name] = id;
       }
       const inject = () => {
         const el = document.getElementById('weaponSlots');
@@ -52,7 +52,7 @@ if (typeof document !== 'undefined') {
         for (const slot of el.querySelectorAll('.wslot:not(.empty)')) {
           if (slot.querySelector('.wslot-icon')) continue;
           const nm = slot.querySelector('.nm');
-          if (!nm) kontinue;
+          if (!nm) continue;
           const defId = nameToDef[String(nm.textContent || '').trim()];
           if (!defId) continue;
           const dot = slot.querySelector('.dot');
