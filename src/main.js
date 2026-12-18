@@ -16,6 +16,10 @@ import { weaponIconSVG } from './art.js';
 import {
   getProfile, saveProfile, sanitizeName, fetchLeaderboard, submitScore, recordMatchResult,
 } from './leaderboard.js';
+import {
+  ensurePlayer, loginAsGuest, syncPlayerName, loginWithGoogle, loadGoogleIdentity, GOOGLE_CLIENT_ID,
+  normalizePlayerId, fetchFriends, addFriend, removeFriend,
+} from './social.js';
 
 // ---------------------------------------------------------------------------
 // Element cache
@@ -42,7 +46,10 @@ const IDS = [
   'nameCount', 'playBtn', 'menuLeaderboardBtn', 'sideBoardBtn', 'menuSoundBtn', 'menuFullBtn',
   'brandLink', 'dropBanner', 'modePicker', 'modeDesc', 'missionsList', 'missionsOverlay',
   'missionsCloseBtn', 'missionsOverlayList', 'missionCrates', 'missionCratesOverlay', 'endMissions',
-  'missionsQuickBtn',
+  'missionsQuickBtn', 'friendsOverlay', 'friendsCloseBtn', 'friendsMyId', 'friendsCopyIdBtn',
+  'friendAddForm', 'friendIdInput', 'friendAddBtn', 'friendsList', 'friendsStatus',
+  'accountPanel', 'accountKind', 'accountName', 'playerIdText', 'copyPlayerIdBtn', 'guestLoginBtn',
+  'googleLoginBtn', 'googleBtnWrap', 'friendsBtn',
 ];
 const els = {};
 for (const id of IDS) els[id] = document.getElementById(id);
@@ -65,6 +72,7 @@ const state = {
   boardContext: 'menu',
   profile: null,
   board: { entries: [], total: 0, offline: false, loading: false, updatedAt: 0 },
+  friends: { list: [], loading: false, error: null },
   isTouchDevice: false,
   touch: false,
   mouseMoved: false,
@@ -324,6 +332,166 @@ async function refreshLeaderboard(force = false) {
 }
 
 // ---------------------------------------------------------------------------
+// Account, player ID and friends
+// ---------------------------------------------------------------------------
+function escHtml(raw) {
+  return String(raw == null ? '' : raw)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+function renderAccount() {
+  const p = state.profile || getProfile();
+  const isGoogle = p.authType === 'google';
+  if (els.accountKind) els.accountKind.textContent = isGoogle ? 'حساب گوگل' : 'کاربر مهمان';
+  if (els.accountName) els.accountName.textContent = p.name || 'مبارز';
+  if (els.playerIdText) els.playerIdText.textContent = p.playerId || '…';
+  if (els.friendsMyId) els.friendsMyId.textContent = p.playerId || '…';
+  if (els.accountPanel) els.accountPanel.classList.toggle('google', isGoogle);
+  const hasId = !!p.playerId;
+  if (els.copyPlayerIdBtn) els.copyPlayerIdBtn.disabled = !hasId;
+  if (els.friendsCopyIdBtn) els.friendsCopyIdBtn.disabled = !hasId;
+}
+
+function renderFriends() {
+  if (!els.friendsList) return;
+  const f = state.friends;
+  if (f.loading && !f.list.length) {
+    els.friendsStatus.textContent = 'در حال بارگذاری…';
+    els.friendsList.innerHTML = '';
+    return;
+  }
+  if (!f.list.length) {
+    els.friendsStatus.innerHTML = f.error
+      ? `<span class="offline">${escHtml(f.error)}</span>`
+      : 'هنوز دوستی نداری';
+    els.friendsList.innerHTML = '<div class="friends-empty">شناسهٔ دوستت را (مثل Z99-AB12CD) بالا وارد کن تا به فهرست اضافه شود.</div>';
+    return;
+  }
+  els.friendsStatus.innerHTML = `<i class="live-dot"></i> ${faNum(f.list.length)} دوست`;
+  els.friendsList.innerHTML = f.list.map((fr) => {
+    const initial = Array.from(String(fr.name || 'م'))[0] || 'م';
+    return `
+      <div class="friend-row">
+        <span class="friend-avatar" aria-hidden="true">${escHtml(initial)}</span>
+        <div class="friend-info">
+          <strong>${escHtml(fr.name || 'مبارز')}</strong>
+          <code dir="ltr">${escHtml(fr.id)}</code>
+        </div>
+        <span class="friend-score">${faNum(Math.round(fr.bestScore || 0))}<small>امتیاز</small></span>
+        <button class="btn btn-small btn-ghost friend-remove" type="button" data-friend-id="${escHtml(fr.id)}">حذف</button>
+      </div>`;
+  }).join('');
+}
+
+async function refreshFriends() {
+  state.friends.loading = true;
+  state.friends.error = null;
+  renderFriends();
+  try {
+    state.profile = await ensurePlayer();
+    renderAccount();
+    state.friends.list = await fetchFriends();
+    state.friends.error = null;
+  } catch (err) {
+    state.friends.error = 'اتصال به سرور برقرار نشد؛ دوستان فعلاً در دسترس نیستند';
+  } finally {
+    state.friends.loading = false;
+    renderFriends();
+  }
+}
+
+function openFriends() {
+  hideAllOverlays();
+  state.overlay = 'friends';
+  resetInputs();
+  els.friendsOverlay.classList.remove('hidden');
+  renderAccount();
+  renderFriends();
+  refreshFriends();
+}
+
+async function copyPlayerId() {
+  const id = state.profile && state.profile.playerId;
+  if (!id) return;
+  let ok = false;
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(id);
+      ok = true;
+    }
+  } catch (err) { ok = false; }
+  if (!ok) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = id;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      ok = document.execCommand('copy');
+      ta.remove();
+    } catch (err) { ok = false; }
+  }
+  showToast(ok ? `شناسه کپی شد: ${id}` : `شناسهٔ تو: ${id}`);
+}
+
+async function handleGuestLoginClick() {
+  els.guestLoginBtn.disabled = true;
+  try {
+    state.profile = await loginAsGuest(state.profile.name);
+    els.playerNameInput.value = state.profile.name;
+    updateNameCount();
+    renderAccount();
+    if (state.overlay === 'friends') refreshFriends();
+    showToast(`به‌عنوان مهمان وارد شدی • شناسه: ${state.profile.playerId}`);
+  } finally {
+    els.guestLoginBtn.disabled = false;
+  }
+}
+
+async function handleGoogleCredential(response) {
+  if (!response || !response.credential) return;
+  try {
+    state.profile = await loginWithGoogle(response.credential);
+    renderAccount();
+    if (state.overlay === 'friends') refreshFriends();
+    showToast('با حساب گوگل وارد شدی');
+  } catch (err) {
+    const code = err && err.code;
+    if (code === 'google_not_configured') showToast('ورود با گوگل هنوز روی سرور تنظیم نشده است');
+    else if (code === 'invalid_google_token') showToast('توکن گوگل معتبر نبود؛ دوباره تلاش کن');
+    else showToast('ورود با گوگل ناموفق بود؛ دوباره تلاش کن');
+  }
+}
+
+function setupGoogleButton() {
+  if (!GOOGLE_CLIENT_ID) {
+    els.googleLoginBtn.addEventListener('click', () => {
+      showToast('ورود با گوگل هنوز فعال نشده است؛ شناسهٔ برنامهٔ گوگل لازم است.');
+    });
+    return;
+  }
+  els.googleLoginBtn.addEventListener('click', () => showToast('در حال آماده‌سازی ورود با گوگل…'));
+  loadGoogleIdentity().then((google) => {
+    if (!google || !google.accounts || !google.accounts.id || !els.googleBtnWrap) return;
+    google.accounts.id.initialize({
+      client_id: GOOGLE_CLIENT_ID,
+      callback: handleGoogleCredential,
+      ux_mode: 'popup',
+      auto_select: false,
+      cancel_on_tap_outside: true,
+    });
+    els.googleBtnWrap.classList.remove('hidden');
+    els.googleLoginBtn.classList.add('hidden');
+    google.accounts.id.renderButton(els.googleBtnWrap, {
+      type: 'standard', theme: 'filled_black', size: 'medium', text: 'signin_with', shape: 'pill', locale: 'fa',
+    });
+  }).catch(() => { /* keep the fallback button */ });
+}
+
+// ---------------------------------------------------------------------------
 // Overlays
 // ---------------------------------------------------------------------------
 function hideAllOverlays() {
@@ -332,6 +500,7 @@ function hideAllOverlays() {
   els.mapOverlay.classList.add('hidden');
   els.guideOverlay.classList.add('hidden');
   els.missionsOverlay.classList.add('hidden');
+  els.friendsOverlay.classList.add('hidden');
   els.leaderboardOverlay.style.zIndex = '';
 }
 
@@ -1083,22 +1252,74 @@ function setupMenuUI() {
   els.playerNameInput.value = state.profile.name;
   updateNameCount();
   els.playerNameInput.addEventListener('input', updateNameCount);
-  els.playerNameInput.addEventListener('change', () => {
-    const name = sanitizeName(els.playerNameInput.value, state.profile.name);
+  const commitName = () => {
+    const prev = state.profile.name;
+    const name = sanitizeName(els.playerNameInput.value, prev);
     state.profile = saveProfile({ name });
     els.playerNameInput.value = name;
     updateNameCount();
-  });
-  els.playerNameInput.addEventListener('blur', () => {
-    const name = sanitizeName(els.playerNameInput.value, state.profile.name);
-    state.profile = saveProfile({ name });
-    els.playerNameInput.value = name;
-    updateNameCount();
-  });
+    renderAccount();
+    if (name !== prev) syncPlayerName(name);
+  };
+  els.playerNameInput.addEventListener('change', commitName);
+  els.playerNameInput.addEventListener('blur', commitName);
 
   els.playBtn.addEventListener('click', () => startGame());
   els.menuLeaderboardBtn.addEventListener('click', () => openLeaderboard('menu'));
   els.sideBoardBtn.addEventListener('click', () => openLeaderboard('menu'));
+  els.friendsBtn.addEventListener('click', openFriends);
+  els.guestLoginBtn.addEventListener('click', handleGuestLoginClick);
+  els.copyPlayerIdBtn.addEventListener('click', copyPlayerId);
+  els.friendsCopyIdBtn.addEventListener('click', copyPlayerId);
+  els.friendAddForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const id = normalizePlayerId(els.friendIdInput.value);
+    if (!id) {
+      showToast('شناسهٔ بازیکن باید مثل Z99-AB12CD باشد');
+      return;
+    }
+    if (state.profile.playerId && id === state.profile.playerId) {
+      showToast('نمی‌توانی خودت را اضافه کنی');
+      return;
+    }
+    els.friendAddBtn.disabled = true;
+    try {
+      state.profile = await ensurePlayer();
+      renderAccount();
+      const friend = await addFriend(id);
+      els.friendIdInput.value = '';
+      if (!state.friends.list.some((f) => f.id === friend.id)) state.friends.list.unshift(friend);
+      state.friends.error = null;
+      renderFriends();
+      showToast(`${friend.name} به دوستانت اضافه شد`);
+    } catch (err) {
+      const code = err && err.code;
+      if (code === 'friend_not_found') showToast('بازیکنی با این شناسه پیدا نشد');
+      else if (code === 'invalid_player_id') showToast('شناسهٔ بازیکن باید مثل Z99-AB12CD باشد');
+      else if (code === 'cannot_add_self') showToast('نمی‌توانی خودت را اضافه کنی');
+      else if (code === 'friend_limit') showToast('فهرست دوستانت پر است');
+      else showToast('افزودن دوست ناموفق بود؛ دوباره تلاش کن');
+    } finally {
+      els.friendAddBtn.disabled = false;
+    }
+  });
+  els.friendsList.addEventListener('click', async (e) => {
+    const btn = e.target && e.target.closest ? e.target.closest('.friend-remove') : null;
+    if (!btn) return;
+    const id = btn.dataset.friendId;
+    if (!id) return;
+    btn.disabled = true;
+    const ok = await removeFriend(id);
+    if (ok) {
+      state.friends.list = state.friends.list.filter((f) => f.id !== id);
+      renderFriends();
+      showToast('از دوستانت حذف شد');
+    } else {
+      btn.disabled = false;
+      showToast('حذف دوست ناموفق بود؛ دوباره تلاش کن');
+    }
+  });
+  els.friendsCloseBtn.addEventListener('click', closeOverlay);
   els.menuSoundBtn.addEventListener('click', toggleSound);
   els.gameSoundBtn.addEventListener('click', toggleSound);
   els.menuFullBtn.addEventListener('click', toggleFullscreen);
@@ -1112,6 +1333,7 @@ function setupMenuUI() {
     btn.addEventListener('click', () => {
       const nav = btn.dataset.nav;
       if (nav === 'leaderboard') openLeaderboard('menu');
+      else if (nav === 'friends') openFriends();
       else if (nav === 'guide') openGuide();
       else if (nav === 'missions') openMissions();
       else {
@@ -1151,7 +1373,7 @@ function setupMenuUI() {
   els.plateBtn.addEventListener('click', () => { if (isGameInteractive()) state.game.startHeal('plate'); });
 
   // Clicking the dim area closes overlays (not the end screen).
-  for (const ov of [els.pauseOverlay, els.leaderboardOverlay, els.mapOverlay, els.guideOverlay, els.missionsOverlay]) {
+  for (const ov of [els.pauseOverlay, els.leaderboardOverlay, els.mapOverlay, els.guideOverlay, els.missionsOverlay, els.friendsOverlay]) {
     ov.addEventListener('pointerdown', (e) => {
       if (e.target === ov) closeOverlay();
     });
@@ -1188,6 +1410,8 @@ function startGame() {
   state.profile = saveProfile({ name });
   els.playerNameInput.value = name;
   updateNameCount();
+  renderAccount();
+  syncPlayerName(name);
 
   hideAllOverlays();
   hideEndScreen();
@@ -1340,7 +1564,7 @@ function showEndScreen(result) {
   state.audio.play(win ? 'victory' : 'defeat', { volume: 0.8 });
   state.profile = recordMatchResult(result);
 
-  submitScore(result).then((res) => {
+  submitScore({ ...result, playerId: state.profile.playerId }).then((res) => {
     if (state.end.result !== result) return;
     if (res.ok) {
       els.endSubmit.className = 'end-submit ok';
@@ -1510,6 +1734,9 @@ async function boot() {
 
   renderMenuBoard();
   refreshLeaderboard(true);
+  setupGoogleButton();
+  ensurePlayer().then((p) => { state.profile = p; renderAccount(); }).catch(() => {});
+  renderAccount();
 
   els.playBtn.disabled = false;
   state.lastFrame = performance.now();

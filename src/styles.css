@@ -1079,3 +1079,51 @@ body.touch .pickup-key { display: none; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }
+
+/* ==========================================================================
+   Account panel + friends
+   ========================================================================== */
+.account-panel { padding: 14px 16px 15px; display: flex; flex-direction: column; gap: 10px; }
+.account-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.account-who { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.account-kind { font-size: 10px; font-weight: 700; color: var(--lime); }
+.account-panel.google .account-kind { color: var(--cyan); }
+.account-who strong { font-size: 15px; font-weight: 800; color: #f2efe4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.account-id-row { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 12px; background: rgba(255, 255, 255, 0.035); border: 1px solid var(--line); }
+.account-id-row .kicker { flex: none; margin-bottom: 0; }
+.player-id { flex: 1; min-width: 0; font-family: var(--font-en); font-size: 18px; font-weight: 800; letter-spacing: 0.07em; color: var(--lime); text-align: left; }
+.account-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+.account-actions .btn { flex: 1 1 auto; }
+.google-wrap { display: flex; align-items: center; min-height: 34px; max-width: 100%; }
+.google-wrap.hidden { display: none; }
+
+.friends-card { width: min(640px, 100%); }
+.friends-me { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border-radius: 14px; background: rgba(216, 255, 62, 0.05); border: 1px solid rgba(216, 255, 62, 0.22); margin-bottom: 12px; }
+.friends-me > div { display: flex; flex-direction: column; gap: 2px; }
+.friends-me .player-id { font-size: 22px; flex: none; }
+.friend-add { display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }
+.friend-add input {
+  flex: 1 1 180px; min-width: 0; padding: 10px 12px; border-radius: 11px;
+  background: rgba(255, 255, 255, 0.045); border: 1px solid var(--line); color: var(--text);
+  font-family: var(--font-en); font-size: 17px; font-weight: 700; letter-spacing: 0.08em;
+  text-align: center; text-transform: uppercase; outline: none;
+}
+.friend-add input::placeholder { color: var(--faint); letter-spacing: 0.06em; }
+.friend-add input:focus { border-color: rgba(216, 255, 62, 0.55); background: rgba(255, 255, 255, 0.065); }
+.friend-add .btn { flex: none; }
+.friends-list { display: flex; flex-direction: column; min-height: 96px; max-height: 46vh; overflow-y: auto; }
+.friend-row { display: flex; align-items: center; gap: 10px; padding: 9px 4px; border-top: 1px solid rgba(236, 240, 225, 0.07); }
+.friend-row:first-child { border-top: 0; }
+.friend-avatar { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; flex: none; background: rgba(216, 255, 62, 0.12); border: 1px solid rgba(216, 255, 62, 0.3); color: var(--lime); font-weight: 800; font-size: 15px; }
+.friend-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.friend-info strong { font-size: 13.5px; font-weight: 700; color: #f2efe4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.friend-info code { font-family: var(--font-en); font-size: 13px; letter-spacing: 0.07em; color: var(--muted); direction: ltr; text-align: right; }
+.friend-score { display: flex; flex-direction: column; align-items: center; font-family: var(--font-en); font-size: 17px; font-weight: 800; color: var(--text); line-height: 1.1; flex: none; }
+.friend-score small { font-family: var(--font-fa); font-size: 9px; font-weight: 500; color: var(--faint); }
+.friend-row .friend-remove { flex: none; color: #ffc9c0; border-color: rgba(255, 95, 75, 0.3); }
+.friend-row .friend-remove:hover { background: rgba(255, 95, 75, 0.16); border-color: rgba(255, 95, 75, 0.5); }
+.friends-empty { padding: 22px 8px; text-align: center; font-size: 12px; line-height: 1.9; color: var(--muted); }
+@media (max-width: 760px) {
+  .friends-me .player-id { font-size: 19px; }
+  .friend-add .btn { flex: 1 1 100%; }
+}

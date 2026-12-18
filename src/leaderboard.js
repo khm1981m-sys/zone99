@@ -2,13 +2,13 @@
 // ZONE//99 — player profile, online leaderboard API with local fallback
 // ---------------------------------------------------------------------------
 import { faNum, uid } from './utils.js';
+import { apiUrl } from './api.js';
 
 const PROFILE_KEY = 'zone99.profile.v1';
 const LOCAL_BOARD_KEY = 'zone99.leaderboard.v1';
 // Online leaderboard API. The same Worker also serves the preview site; GitHub
 // Pages calls it from another origin (CORS is enabled on the Worker).
-const DEFAULT_API_URL = 'https://zone99-y3ya3i-preview.freebuff.site/api/leaderboard';
-const API_URL = (import.meta.env && import.meta.env.VITE_API_URL) || DEFAULT_API_URL;
+const API_URL = apiUrl('leaderboard');
 const MAX_LOCAL = 50;
 const NAME_CALLSIGNS = ['رادین', 'آرش', 'کیان', 'سام', 'نوید', 'پویا', 'شایان', 'مانی', 'سینا', 'اردلان', 'بردیا', 'فرزاد'];
 
@@ -45,7 +45,7 @@ export function getProfile() {
   let p = readJson(PROFILE_KEY, null);
   if (!p || typeof p !== 'object') {
     const name = `${NAME_CALLSIGNS[Math.floor(Math.random() * NAME_CALLSIGNS.length)]} ${faNum(Math.floor(100 + Math.random() * 900))}`;
-    p = { name, muted: false, bestScore: 0, matches: 0, wins: 0, kills: 0, crates: 0, mode: 'classic' };
+    p = { name, muted: false, bestScore: 0, matches: 0, wins: 0, kills: 0, crates: 0, mode: 'classic', playerId: '', authToken: '', authType: 'guest', email: '', synced: false };
     writeJson(PROFILE_KEY, p);
   }
   return {
@@ -57,6 +57,11 @@ export function getProfile() {
     kills: Number.isFinite(p.kills) ? p.kills : 0,
     crates: Number.isFinite(p.crates) ? p.crates : 0,
     mode: typeof p.mode === 'string' && p.mode ? p.mode : 'classic',
+    playerId: typeof p.playerId === 'string' ? p.playerId : '',
+    authToken: typeof p.authToken === 'string' ? p.authToken : '',
+    authType: p.authType === 'google' ? 'google' : 'guest',
+    email: typeof p.email === 'string' ? p.email : '',
+    synced: !!p.synced,
   };
 }
 
@@ -157,6 +162,7 @@ export async function fetchLeaderboard() {
 }
 
 export async function submitScore(payload) {
+  const playerId = /^Z99-[A-Z0-9]{6}$/.test(String(payload.playerId || '')) ? String(payload.playerId) : '';
   const body = {
     name: sanitizeName(payload.name),
     score: Math.round(payload.score || 0),
@@ -166,6 +172,7 @@ export async function submitScore(payload) {
     damage: Math.round(payload.damage || 0),
     survived: Math.round(payload.survived || 0),
     matchId: String(payload.matchId || uid('m')),
+    playerId: playerId || undefined,
   };
   try {
     const res = await fetchWithTimeout(API_URL, {

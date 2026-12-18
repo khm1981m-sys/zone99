@@ -33,6 +33,7 @@
         <nav class="menu-links" aria-label="ناوبری اصلی">
           <button class="nav-link active" data-nav="play" type="button">میدان نبرد</button>
           <button class="nav-link" data-nav="leaderboard" type="button">لیدربورد</button>
+          <button class="nav-link" data-nav="friends" type="button">دوستان</button>
           <button class="nav-link" data-nav="missions" type="button">ماموریت‌های روزانه</button>
           <button class="nav-link" data-nav="guide" type="button">راهنمای عملیات</button>
         </nav>
@@ -90,6 +91,26 @@
         </div>
 
         <aside class="menu-side" aria-label="اطلاعات فصل">
+          <section class="panel account-panel" id="accountPanel" aria-label="حساب بازیکن">
+            <div class="account-head">
+              <div class="account-who">
+                <span class="account-kind" id="accountKind">کاربر مهمان</span>
+                <strong id="accountName">مبارز</strong>
+              </div>
+              <button id="friendsBtn" class="text-btn" type="button">دوستان <span aria-hidden="true">←</span></button>
+            </div>
+            <div class="account-id-row">
+              <span class="kicker">شناسهٔ بازیکن</span>
+              <code class="player-id" id="playerIdText" dir="ltr">…</code>
+              <button id="copyPlayerIdBtn" class="btn btn-small btn-ghost" type="button" title="کپی شناسه">کپی</button>
+            </div>
+            <div class="account-actions">
+              <button id="guestLoginBtn" class="btn btn-small btn-ghost" type="button">ورود مهمان</button>
+              <button id="googleLoginBtn" class="btn btn-small btn-ghost" type="button">ورود با گوگل</button>
+              <div id="googleBtnWrap" class="google-wrap hidden"></div>
+            </div>
+          </section>
+
           <section class="panel champions-panel">
             <div class="panel-head">
               <div>
@@ -306,6 +327,28 @@
             به‌روزرسانی
           </button>
         </div>
+      </div>
+    </div>
+
+    <div id="friendsOverlay" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="friendsTitle">
+      <div class="overlay-card friends-card">
+        <div class="overlay-head">
+          <div><span class="kicker">شبکهٔ مبارزان</span><h2 id="friendsTitle">دوستان</h2></div>
+          <button class="overlay-close" id="friendsCloseBtn" type="button" aria-label="بستن">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+          </button>
+        </div>
+        <p class="overlay-desc">هر بازیکن یک شناسه دارد. شناسهٔ خودت را به دوستت بده و شناسهٔ او را اینجا وارد کن تا در فهرست دوستانت باشد.</p>
+        <div class="friends-me">
+          <div><span class="kicker">شناسهٔ بازیکن تو</span><code class="player-id" id="friendsMyId" dir="ltr">…</code></div>
+          <button id="friendsCopyIdBtn" class="btn btn-small btn-ghost" type="button">کپی شناسه</button>
+        </div>
+        <form id="friendAddForm" class="friend-add" autocomplete="off">
+          <input id="friendIdInput" type="text" dir="ltr" maxlength="12" autocapitalize="characters" spellcheck="false" placeholder="Z99-XXXXXX" aria-label="شناسهٔ دوست">
+          <button id="friendAddBtn" class="btn btn-small btn-primary" type="submit">افزودن دوست</button>
+        </form>
+        <div id="friendsList" class="friends-list" aria-live="polite"></div>
+        <div class="board-foot"><span id="friendsStatus">در حال بارگذاری…</span></div>
       </div>
     </div>
 

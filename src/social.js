@@ -1,0 +1,178 @@
+// ---------------------------------------------------------------------------
+// ZONE//99 — player accounts (guest / Google), player IDs and friends
+// ---------------------------------------------------------------------------
+import { apiFetch, GOOGLE_CLIENT_ID } from './api.js';
+import { getProfile, saveProfile, sanitizeName } from './leaderboard.js';
+
+export { GOOGLE_CLIENT_ID };
+
+export const PLAYER_ID_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+export function normalizePlayerId(raw) {
+  const s = String(raw == null ? '' : raw).trim().toUpperCase();
+  return /^Z99-[A-Z0-9]{6}$/.test(s) ? s : '';
+}
+
+function randomBytes(n) {
+  const bytes = new Uint8Array(n);
+  if (globalThis.crypto && globalThis.crypto.getRandomValues) {
+    globalThis.crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < n; i++) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  return bytes;
+}
+
+export function generatePlayerId() {
+  const bytes = randomBytes(6);
+  let id = 'Z99-';
+  for (let i = 0; i < 6; i++) id += PLAYER_ID_ALPHABET[bytes[i] % PLAYER_ID_ALPHABET.length];
+  return id;
+}
+
+export function generateToken() {
+  return Array.from(randomBytes(24)).map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function authHeaders(token, extra = {}) {
+  return { Accept: 'application/json', Authorization: `Bearer ${token}`, ...extra };
+}
+
+/**
+ * Make sure this browser has a player ID and a secret token.
+ * Registers a guest account on the server when possible; works offline too
+ * (the local identity is kept and sent to the server on a later attempt).
+ */
+export async function ensurePlayer() {
+  let p = getProfile();
+  if (!p.playerId) p = saveProfile({ playerId: generatePlayerId() });
+  if (!p.authToken) p = saveProfile({ authToken: generateToken() });
+  if (p.authType === 'google' || p.synced) return p;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await apiFetch('players/guest', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ id: p.playerId, name: p.name, token: p.authToken }),
+      }, 5500);
+      if (res.ok && res.data && res.data.player) {
+        const pl = res.data.player;
+        return saveProfile({ playerId: pl.id, name: p.name, authType: 'guest', synced: true });
+      }
+      if (res.status === 409) {
+        // ID collision (very rare): pick a new one and try again.
+        p = saveProfile({ playerId: generatePlayerId() });
+        continue;
+      }
+      break;
+    } catch (err) {
+      break; // offline: retry next time
+    }
+  }
+  return getProfile();
+}
+
+/** Sign in as guest. Leaves a Google account for a fresh guest identity. */
+export async function loginAsGuest(name) {
+  let p = getProfile();
+  if (name) p = saveProfile({ name: sanitizeName(name, p.name) });
+  if (p.authType === 'google') {
+    p = saveProfile({ playerId: generatePlayerId(), authToken: generateToken(), authType: 'guest', email: '', synced: false });
+  }
+  return ensurePlayer();
+}
+
+/** Push a changed in-game name to the server (best effort). */
+export async function syncPlayerName(name) {
+  const p = getProfile();
+  if (!p.authToken || (!p.synced && p.authType !== 'google')) return;
+  try {
+    await apiFetch('players/me', {
+      method: 'PATCH',
+      headers: authHeaders(p.authToken, { 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ name: sanitizeName(name, p.name) }),
+    }, 4500);
+  } catch (err) { /* offline: the name syncs on the next change */ }
+}
+
+/** Exchange a Google ID token (from Google Identity Services) for a player account. */
+export async function loginWithGoogle(credential) {
+  const p = getProfile();
+  const res = await apiFetch('players/google', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ credential, name: p.name }),
+  }, 8000);
+  if (!res.ok || !res.data || !res.data.player) {
+    const code = (res.data && res.data.error) || `HTTP ${res.status}`;
+    const err = new Error(code);
+    err.code = code;
+    throw err;
+  }
+  const pl = res.data.player;
+  return saveProfile({
+    playerId: pl.id, authToken: res.data.token, authType: 'google', email: pl.email || '', synced: true,
+  });
+}
+
+let gisPromise = null;
+export function loadGoogleIdentity() {
+  if (typeof window === 'undefined') return Promise.reject(new Error('no_window'));
+  if (window.google && window.google.accounts && window.google.accounts.id) return Promise.resolve(window.google);
+  if (!gisPromise) {
+    gisPromise = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = 'https://accounts.google.com/gsi/client';
+      s.async = true;
+      s.defer = true;
+      s.onload = () => resolve(window.google);
+      s.onerror = () => { gisPromise = null; reject(new Error('google_script_failed')); };
+      document.head.appendChild(s);
+    });
+  }
+  return gisPromise;
+}
+
+export async function fetchFriends() {
+  const p = getProfile();
+  const res = await apiFetch('friends', { headers: authHeaders(p.authToken) }, 6000);
+  if (!res.ok || !res.data) {
+    const err = new Error((res.data && res.data.error) || `HTTP ${res.status}`);
+    err.code = res.data && res.data.error;
+    throw err;
+  }
+  return Array.isArray(res.data.friends) ? res.data.friends : [];
+}
+
+export async function addFriend(rawId) {
+  const friendId = normalizePlayerId(rawId);
+  if (!friendId) {
+    const err = new Error('invalid_player_id');
+    err.code = 'invalid_player_id';
+    throw err;
+  }
+  const p = getProfile();
+  const res = await apiFetch('friends', {
+    method: 'POST',
+    headers: authHeaders(p.authToken, { 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ friendId }),
+  }, 6000);
+  if (!res.ok || !res.data || !res.data.friend) {
+    const code = (res.data && res.data.error) || `HTTP ${res.status}`;
+    const err = new Error(code);
+    err.code = code;
+    throw err;
+  }
+  return res.data.friend;
+}
+
+export async function removeFriend(rawId) {
+  const friendId = normalizePlayerId(rawId);
+  if (!friendId) return false;
+  const p = getProfile();
+  const res = await apiFetch(`friends/${encodeURIComponent(friendId)}`, {
+    method: 'DELETE',
+    headers: authHeaders(p.authToken),
+  }, 6000);
+  return res.ok;
+}

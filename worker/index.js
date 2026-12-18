@@ -12,6 +12,12 @@ const TOTAL_PLAYERS = 36;
 const MAX_NAME = 20;
 const RATE_LIMIT_PER_MINUTE = 24;
 const RATE_WINDOW_MS = 60_000;
+const PLAYER_ID_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const MAX_FRIENDS = 100;
+// OAuth 2.0 Web client ID from Google Cloud Console. Set the same value as the
+// Worker variable GOOGLE_CLIENT_ID (or import.meta.env.VITE_GOOGLE_CLIENT_ID in
+// the game) to turn on Google sign-in. Empty = Google sign-in is disabled.
+const GOOGLE_CLIENT_ID = '';
 
 let schemaReady = null;
 
@@ -19,8 +25,8 @@ let schemaReady = null;
 // public leaderboard API allows cross-origin reads and score submissions.
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Accept',
+  'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, Accept, Authorization',
   'Access-Control-Max-Age': '86400',
 };
 
@@ -76,6 +82,70 @@ async function hashIp(request) {
   }
 }
 
+// --- players, accounts and friends ---------------------------------------
+function normalizePlayerId(raw) {
+  const s = String(raw == null ? '' : raw).trim().toUpperCase();
+  return /^Z99-[A-Z0-9]{6}$/.test(s) ? s : null;
+}
+
+function generatePlayerId() {
+  const bytes = new Uint8Array(6);
+  crypto.getRandomValues(bytes);
+  let out = 'Z99-';
+  for (let i = 0; i < 6; i++) out += PLAYER_ID_ALPHABET[bytes[i] % PLAYER_ID_ALPHABET.length];
+  return out;
+}
+
+async function sha256Hex(text) {
+  const data = new TextEncoder().encode(text);
+  const digest = await crypto.subtle.digest('SHA-256', data);
+  return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function sanitizeToken(raw) {
+  const s = String(raw == null ? '' : raw).trim().toLowerCase();
+  return /^[a-f0-9]{24,96}$/.test(s) ? s : null;
+}
+
+function publicPlayer(row) {
+  return {
+    id: row.id,
+    name: row.name,
+    bestScore: Number(row.best_score) || 0,
+    email: row.email || '',
+    google: !!row.google_sub,
+    createdAt: Number(row.created_at) || 0,
+  };
+}
+
+const PLAYER_COLS = 'id, name, email, google_sub, best_score, created_at';
+
+async function readJsonBody(request) {
+  const contentType = request.headers.get('Content-Type') || '';
+  if (!contentType.toLowerCase().includes('application/json')) {
+    return { error: json({ error: 'invalid_content_type', message: 'Content-Type must be application/json' }, 415) };
+  }
+  let body;
+  try {
+    body = await request.json();
+  } catch (err) {
+    return { error: json({ error: 'invalid_json', message: 'Request body must be valid JSON' }, 400) };
+  }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return { error: json({ error: 'invalid_body', message: 'Request body must be an object' }, 400) };
+  }
+  return { body };
+}
+
+async function uniquePlayerId(env) {
+  for (let i = 0; i < 6; i++) {
+    const id = generatePlayerId();
+    const exists = await env.DB.prepare('SELECT id FROM players WHERE id = ?1').bind(id).first();
+    if (!exists) return id;
+  }
+  throw new Error('Could not allocate a player ID');
+}
+
 async function ensureSchema(env) {
   if (!env || !env.DB) throw new Error('D1 binding "DB" is not configured');
   if (!schemaReady) {
@@ -96,6 +166,24 @@ async function ensureSchema(env) {
       env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_scores_rank ON scores(score DESC, kills DESC, created_at ASC)'),
       env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_scores_recent ON scores(created_at DESC)'),
       env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_scores_ip ON scores(ip_hash, created_at)'),
+      env.DB.prepare(`CREATE TABLE IF NOT EXISTS players (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        token_hash TEXT,
+        google_sub TEXT,
+        email TEXT,
+        best_score INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      )`),
+      env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_players_token ON players(token_hash)'),
+      env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_players_google ON players(google_sub)'),
+      env.DB.prepare(`CREATE TABLE IF NOT EXISTS friends (
+        player_id TEXT NOT NULL,
+        friend_id TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (player_id, friend_id)
+      )`),
     ]).catch((err) => {
       schemaReady = null;
       throw err;
@@ -140,6 +228,137 @@ async function handleGetLeaderboard(env, url) {
   const rows = (list && list.results) || [];
   const entries = rows.map((row, i) => rowToEntry(row, i + 1));
   return json({ entries, total: count && Number(count.n) ? Number(count.n) : entries.length, updatedAt: Date.now() });
+}
+
+async function requirePlayer(request, env) {
+  const header = request.headers.get('Authorization') || '';
+  const match = /^Bearer\s+([a-fA-F0-9]{24,96})$/.exec(header.trim());
+  if (!match) return { error: json({ error: 'unauthorized', message: 'A valid player token is required' }, 401) };
+  await ensureSchema(env);
+  const tokenHash = await sha256Hex(match[1].toLowerCase());
+  const row = await env.DB.prepare(`SELECT ${PLAYER_COLS} FROM players WHERE token_hash = ?1`).bind(tokenHash).first();
+  if (!row) return { error: json({ error: 'unauthorized', message: 'Unknown player token' }, 401) };
+  return { row, tokenHash };
+}
+
+async function handleGuestLogin(request, env) {
+  const parsed = await readJsonBody(request);
+  if (parsed.error) return parsed.error;
+  const body = parsed.body;
+  const token = sanitizeToken(body.token);
+  if (!token) return json({ error: 'invalid_token', message: 'token must be 24-96 hex characters' }, 400);
+  const name = sanitizeName(body.name);
+  const tokenHash = await sha256Hex(token);
+  await ensureSchema(env);
+  const now = Date.now();
+  const existing = await env.DB.prepare(`SELECT ${PLAYER_COLS} FROM players WHERE token_hash = ?1`).bind(tokenHash).first();
+  if (existing) {
+    await env.DB.prepare('UPDATE players SET name = ?2, updated_at = ?3 WHERE id = ?1').bind(existing.id, name, now).run();
+    return json({ ok: true, player: publicPlayer({ ...existing, name }), token });
+  }
+  let id = normalizePlayerId(body.id);
+  if (id) {
+    const taken = await env.DB.prepare('SELECT id FROM players WHERE id = ?1').bind(id).first();
+    if (taken) return json({ error: 'id_taken', message: 'This player ID is already in use' }, 409);
+  } else {
+    id = await uniquePlayerId(env);
+  }
+  await env.DB.prepare(
+    'INSERT INTO players (id, name, token_hash, best_score, created_at, updated_at) VALUES (?1, ?2, ?3, 0, ?4, ?5)'
+  ).bind(id, name, tokenHash, now, now).run();
+  return json({ ok: true, player: { id, name, bestScore: 0, email: '', google: false, createdAt: now }, token }, 201);
+}
+
+async function verifyGoogleCredential(credential, clientId) {
+  const res = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`);
+  if (!res.ok) return null;
+  let info;
+  try {
+    info = await res.json();
+  } catch (err) {
+    return null;
+  }
+  if (!info || !info.sub || info.aud !== clientId) return null;
+  const verified = info.email_verified === true || info.email_verified === 'true';
+  return { sub: String(info.sub), email: verified ? String(info.email || '') : '', name: sanitizeName(info.name || 'مبارز') };
+}
+
+async function handleGoogleLogin(request, env) {
+  const parsed = await readJsonBody(request);
+  if (parsed.error) return parsed.error;
+  const clientId = (env && env.GOOGLE_CLIENT_ID) || GOOGLE_CLIENT_ID;
+  if (!clientId) {
+    return json({ error: 'google_not_configured', message: 'Google sign-in is not configured on the server yet.' }, 503);
+  }
+  const credential = String(parsed.body.credential || '');
+  if (!credential) return json({ error: 'invalid_credential', message: 'credential is required' }, 400);
+  const info = await verifyGoogleCredential(credential, clientId);
+  if (!info) return json({ error: 'invalid_google_token', message: 'Google credential could not be verified' }, 401);
+  const token = Array.from(crypto.getRandomValues(new Uint8Array(24))).map((b) => b.toString(16).padStart(2, '0')).join('');
+  const tokenHash = await sha256Hex(token);
+  const now = Date.now();
+  const wantedName = typeof parsed.body.name === 'string' && parsed.body.name.trim() ? sanitizeName(parsed.body.name) : '';
+  await ensureSchema(env);
+  const existing = await env.DB.prepare(`SELECT ${PLAYER_COLS} FROM players WHERE google_sub = ?1`).bind(info.sub).first();
+  if (existing) {
+    const name = wantedName || existing.name || info.name;
+    const email = info.email || existing.email || '';
+    await env.DB.prepare('UPDATE players SET name = ?2, email = ?3, token_hash = ?4, updated_at = ?5 WHERE id = ?1')
+      .bind(existing.id, name, email, tokenHash, now).run();
+    return json({ ok: true, player: publicPlayer({ ...existing, name, email, google_sub: info.sub }), token });
+  }
+  const id = await uniquePlayerId(env);
+  const name = wantedName || info.name;
+  await env.DB.prepare(
+    'INSERT INTO players (id, name, token_hash, google_sub, email, best_score, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6, ?7)'
+  ).bind(id, name, tokenHash, info.sub, info.email || '', now, now).run();
+  return json({ ok: true, player: { id, name, bestScore: 0, email: info.email || '', google: true, createdAt: now }, token }, 201);
+}
+
+async function handleUpdateMe(request, env, row) {
+  const parsed = await readJsonBody(request);
+  if (parsed.error) return parsed.error;
+  const name = sanitizeName(parsed.body.name);
+  await env.DB.prepare('UPDATE players SET name = ?2, updated_at = ?3 WHERE id = ?1').bind(row.id, name, Date.now()).run();
+  return json({ ok: true, player: publicPlayer({ ...row, name }) });
+}
+
+async function listFriends(env, playerId) {
+  const res = await env.DB.prepare(
+    `SELECT p.id, p.name, p.best_score, p.google_sub, p.created_at, f.created_at AS added_at
+     FROM friends f JOIN players p ON p.id = f.friend_id
+     WHERE f.player_id = ?1 ORDER BY f.created_at DESC LIMIT ?2`
+  ).bind(playerId, MAX_FRIENDS).all();
+  return ((res && res.results) || []).map((r) => ({
+    id: r.id, name: r.name, bestScore: Number(r.best_score) || 0, addedAt: Number(r.added_at) || 0,
+  }));
+}
+
+async function handleAddFriend(request, env, me) {
+  const parsed = await readJsonBody(request);
+  if (parsed.error) return parsed.error;
+  const friendId = normalizePlayerId(parsed.body.friendId || parsed.body.id);
+  if (!friendId) return json({ error: 'invalid_player_id', message: 'Player ID looks like Z99-XXXXXX' }, 400);
+  if (friendId === me.id) return json({ error: 'cannot_add_self', message: 'You cannot add yourself' }, 400);
+  const friend = await env.DB.prepare(`SELECT ${PLAYER_COLS} FROM players WHERE id = ?1`).bind(friendId).first();
+  if (!friend) return json({ error: 'friend_not_found', message: 'No player with this ID was found' }, 404);
+  const newCount = await env.DB.prepare('SELECT COUNT(*) AS n FROM friends WHERE player_id = ?1').bind(me.id).first();
+  if (newCount && Number(newCount.n) >= MAX_FRIENDS) {
+    return json({ error: 'friend_limit', message: 'Friend list is full' }, 400);
+  }
+  const now = Date.now();
+  await env.DB.prepare('INSERT OR IGNORE INTO friends (player_id, friend_id, created_at) VALUES (?1, ?2, ?3)')
+    .bind(me.id, friendId, now).run();
+  return json({ ok: true, friend: { id: friend.id, name: friend.name, bestScore: Number(friend.best_score) || 0, addedAt: now } }, 201);
+}
+
+async function handleRemoveFriend(env, me, rawId) {
+  let decoded = rawId;
+  try { decoded = decodeURIComponent(rawId); } catch (err) { /* keep raw */ }
+  const friendId = normalizePlayerId(decoded);
+  if (!friendId) return json({ error: 'invalid_player_id', message: 'Player ID looks like Z99-XXXXXX' }, 400);
+  await env.DB.prepare('DELETE FROM friends WHERE player_id = ?1 AND friend_id = ?2').bind(me.id, friendId).run();
+  return json({ ok: true });
 }
 
 async function handlePostScore(request, env) {
@@ -193,6 +412,12 @@ async function handlePostScore(request, env) {
      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)`
   ).bind(matchId, name, score, kills, placement, result, damage, survived, now, ipHash).run();
 
+  const submittedBy = normalizePlayerId(body.playerId);
+  if (submittedBy) {
+    await env.DB.prepare('UPDATE players SET best_score = MAX(best_score, ?2), updated_at = ?3 WHERE id = ?1')
+      .bind(submittedBy, score, now).run();
+  }
+
   const row = {
     id: inserted && inserted.meta ? inserted.meta.last_row_id : null,
     name, score, kills, placement, result, damage, survived, created_at: now,
@@ -218,6 +443,34 @@ export default {
         if (request.method === 'GET') return await handleGetLeaderboard(env, url);
         if (request.method === 'POST') return await handlePostScore(request, env);
         return json({ error: 'method_not_allowed' }, 405, { Allow: 'GET, POST' });
+      }
+      if (url.pathname === '/api/players/guest') {
+        if (request.method === 'POST') return await handleGuestLogin(request, env);
+        return json({ error: 'method_not_allowed' }, 405, { Allow: 'POST' });
+      }
+      if (url.pathname === '/api/players/google') {
+        if (request.method === 'POST') return await handleGoogleLogin(request, env);
+        return json({ error: 'method_not_allowed' }, 405, { Allow: 'POST' });
+      }
+      if (url.pathname === '/api/players/me') {
+        const auth = await requirePlayer(request, env);
+        if (auth.error) return auth.error;
+        if (request.method === 'GET') return json({ ok: true, player: publicPlayer(auth.row) });
+        if (request.method === 'PATCH') return await handleUpdateMe(request, env, auth.row);
+        return json({ error: 'method_not_allowed' }, 405, { Allow: 'GET, PATCH' });
+      }
+      if (url.pathname === '/api/friends') {
+        const auth = await requirePlayer(request, env);
+        if (auth.error) return auth.error;
+        if (request.method === 'GET') return json({ ok: true, friends: await listFriends(env, auth.row.id) });
+        if (request.method === 'POST') return await handleAddFriend(request, env, auth.row);
+        return json({ error: 'method_not_allowed' }, 405, { Allow: 'GET, POST' });
+      }
+      if (url.pathname.startsWith('/api/friends/')) {
+        if (request.method !== 'DELETE') return json({ error: 'method_not_allowed' }, 405, { Allow: 'DELETE' });
+        const auth = await requirePlayer(request, env);
+        if (auth.error) return auth.error;
+        return await handleRemoveFriend(env, auth.row, url.pathname.slice('/api/friends/'.length));
       }
       if (url.pathname.startsWith('/api/')) {
         return json({ error: 'not_found' }, 404);
