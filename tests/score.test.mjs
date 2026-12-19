@@ -16,28 +16,28 @@ test('computeScore: placement decreases monotonically', () => {
     prev = s;
   }
   assert.equal(computeScore({ placement: 2 }), Math.round(1500 / Math.pow(2, 0.75)));
-  assert.equal(computeScore({ placement: 36 }), Math.round(1500 / Math.pow(36, 0.75)));
+  assert.equal(computeScore({ placement: 22 }), Math.round(1500 / Math.pow(22, 0.75)));
 });
 
 test('computeScore: kills, damage and survival add up', () => {
-  const last = 102; // placement bonus for 36th place
-  assert.equal(computeScore({ kills: 10, placement: 36 }), last + 1200);
-  assert.equal(computeScore({ damage: 500, placement: 36 }), last + 300);
-  assert.equal(computeScore({ survived: 100, placement: 36 }), last + 120);
+  const last = 148; // placement bonus for last place
+  assert.equal(computeScore({ kills: 10, placement: 22 }), last + 1200);
+  assert.equal(computeScore({ damage: 500, placement: 22 }), last + 300);
+  assert.equal(computeScore({ survived: 100, placement: 22 }), last + 120);
   // Survival is capped at 1200 seconds.
-  assert.equal(computeScore({ survived: 5000, placement: 36 }), last + 1440);
+  assert.equal(computeScore({ survived: 5000, placement: 22 }), last + 1440);
   assert.equal(computeScore({ kills: 3, placement: 2, damage: 250, survived: 60 }),
     Math.round(1500 / Math.pow(2, 0.75)) + 360 + 150 + 72);
 });
 
 test('computeScore: clamps negative / NaN values safely', () => {
   assert.equal(computeScore({ kills: -5, placement: 0, damage: -100, survived: -20 }), 1500);
-  assert.equal(computeScore({ kills: NaN, placement: NaN, damage: NaN, survived: NaN }), 102);
+  assert.equal(computeScore({ kills: NaN, placement: NaN, damage: NaN, survived: NaN }), 148);
 });
 
 test('server and client score formulas agree across a grid of results', () => {
   for (const kills of [0, 1, 7, 19, 35]) {
-    for (const placement of [1, 2, 5, 12, 24, 36]) {
+    for (const placement of [1, 2, 5, 12, 22]) {
       for (const damage of [0, 137, 2400]) {
         for (const survived of [0, 45, 600, 1600]) {
           assert.equal(
@@ -70,7 +70,7 @@ test('name sanitising behaves the same on client and server', () => {
   assert.equal(workerSanitize('😀'.repeat(30)).length <= 48, true);
   assert.equal(sanitizeName('  سینا   تیزرو '), 'سینا تیزرو');
   assert.equal(sanitizeName(null), 'مبارز');
-  assert.equal(clampInt('9999', 0, 36, 0), 36);
+  assert.equal(clampInt('9999', 0, 22, 0), 22);
   assert.equal(clampInt('abc', 1, 10, 5), 5);
 });
 
