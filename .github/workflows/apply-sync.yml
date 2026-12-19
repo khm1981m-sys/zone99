@@ -1,0 +1,19 @@
+name: Apply sync bundle
+on:
+  workflow_dispatch:
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download bundle
+        run: curl -fsSL https://zone99-y3ya3i-preview.freebuff.site/coin-event-global-sync.tar.gz -o bundle.tar.gz
+      - name: Extract
+        run: tar -xzf bundle.tar.gz
+      - name: Commit
+        run: |
+          git config user.name "Freebuff"
+          git config user.email "noreply@freebuff.com"
+          git add src/main.js worker/index.js
+          git commit -m "Add global coin event support" || echo "nothing to commit"
+          git push
