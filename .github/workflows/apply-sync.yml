@@ -17,10 +17,10 @@ jobs:
             curl -fsSL "$base/$f.js" -o "/tmp/sync/$f.js"
           done
           sha1sum /tmp/sync/*.js
-          grep -q "orientedCyl" /tmp/sync/render3d.js
-          grep -q "orientedSphere" /tmp/sync/render3d.js
-          grep -q "aimSigma: lerp(0.098, 0.045, skill)" /tmp/sync/game.js
-          grep -q "botSkill: [0.3, 0.78]" /tmp/sync/config.js
+          grep -qF "orientedCyl" /tmp/sync/render3d.js
+          grep -qF "orientedSphere" /tmp/sync/render3d.js
+          grep -qF "aimSigma: lerp(0.098, 0.045, skill)" /tmp/sync/game.js
+          grep -qF "botSkill: [0.3, 0.78]" /tmp/sync/config.js
           cp /tmp/sync/config.js src/config.js
           cp /tmp/sync/game.js src/game.js
           cp /tmp/sync/render3d.js src/render3d.js
