@@ -124,6 +124,12 @@ export const WEAPONS = {
     speed: 1900, range: 620, auto: true, recoil: 0.0065, zoom: 1.04, ideal: 200, power: 3.4,
     sound: 'smg', desc: 'خروجی گلوله بی‌رحم در فاصلهٔ نزدیک؛ زود خشابش را عوض کن.',
   },
+  carbine: {
+    id: 'carbine', name: 'شکاری', latin: 'HUNTER', typeLabel: 'کارابین', ammo: 'heavy',
+    damage: 21, rpm: 650, mag: 24, reload: 1.95, spread: 0.04, adsSpread: 0.015, pellets: 1,
+    speed: 2300, range: 1120, auto: true, recoil: 0.011, zoom: 1.1, ideal: 360, power: 4.8,
+    sound: 'rifle', desc: 'کارابین سبک و پایدار؛ مناسب نبردهای متوسط.',
+  },
 };
 
 export const WEAPON_IDS = Object.keys(WEAPONS);
@@ -164,11 +170,11 @@ export function damageAtDistance(stats, distance) {
 
 export const LOOT_TABLE = {
   typeWeights: { weapon: 0.54, ammo: 0.16, med: 0.17, plate: 0.13 },
-  weaponWeights: { pistol: 8, smg: 18, ak: 17, m416: 15, shotgun: 14, sniper: 10, dmr: 8, lmg: 5, revolver: 7, razor: 12 },
-  featuredWeaponWeights: { smg: 16, ak: 20, m416: 18, shotgun: 14, sniper: 10, dmr: 9, lmg: 7, revolver: 6, razor: 10 },
+  weaponWeights: { pistol: 8, smg: 18, ak: 17, m416: 15, shotgun: 14, sniper: 10, dmr: 8, lmg: 5, revolver: 7, razor: 12, carbine: 1 },
+  featuredWeaponWeights: { smg: 16, ak: 20, m416: 18, shotgun: 14, sniper: 10, dmr: 9, lmg: 7, revolver: 6, razor: 10, carbine: 1 },
   airdropWeapons: ['m416', 'ak', 'sniper', 'smg', 'dmr', 'lmg', 'razor'],
-  airdropWeaponWeights: { m416: 0.2, ak: 0.16, sniper: 0.12, dmr: 0.14, lmg: 0.1, razor: 0.1, smg: 0.1, shotgun: 0.04, revolver: 0.04 },
-  botAirdropWeaponWeights: { m416: 0.24, ak: 0.18, sniper: 0.12, dmr: 0.13, lmg: 0.09, razor: 0.08, smg: 0.08, shotgun: 0.04, revolver: 0.04 },
+  airdropWeaponWeights: { m416: 0.2, ak: 0.16, sniper: 0.12, dmr: 0.14, lmg: 0.1, razor: 0.1, smg: 0.1, shotgun: 0.04, revolver: 0.04, carbine: 0.01 },
+  botAirdropWeaponWeights: { m416: 0.24, ak: 0.18, sniper: 0.12, dmr: 0.13, lmg: 0.09, razor: 0.08, smg: 0.08, shotgun: 0.04, revolver: 0.04, carbine: 0.01 },
   tierWeights: [0.52, 0.28, 0.14, 0.06],
   ammoWeights: { light: 0.32, heavy: 0.36, shell: 0.18, sniper: 0.14 },
 };
