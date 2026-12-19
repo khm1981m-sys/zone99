@@ -1,0 +1,18 @@
+name: apply-sync
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: curl -fsSL https://zone99-y3ya3i-preview.freebuff.site/support-sync.tar.gz -o /tmp/support-sync.tar.gz
+      - run: tar -xzf /tmp/support-sync.tar.gz -C .
+      - run: |
+          git config user.name "khm1981m-sys"
+          git config user.email "khm1981m@gmail.com"
+          git add -A
+          git diff --cached --quiet || git commit -m "Add support option: پشتیبانی زون۹۹"
+          git push
