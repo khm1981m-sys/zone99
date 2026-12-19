@@ -301,7 +301,7 @@ function renderMenuBoard() {
   } else {
     els.boardStatus.innerHTML = '<i class="live-dot"></i> لیدربورد جهانی متصل است';
   }
-  els.boardTotal.textContent = b.total > 0 ? `${faNum(b.total)} رکورد` : '';
+  els.boardTotal.textContent = b.total > 0 ? `${faNum(b.total)} بازیکن` : '';
 }
 
 function renderFullBoard() {
@@ -329,7 +329,7 @@ function renderFullBoard() {
   if (b.offline) {
     els.boardOverlayStatus.innerHTML = '<span class="offline">حالت آفلاین • نمایش رکوردهای ذخیره‌شده روی این دستگاه</span>';
   } else {
-    els.boardOverlayStatus.textContent = `لیدربورد جهانی • ${faNum(b.total)} رکورد`;
+    els.boardOverlayStatus.textContent = `لیدربورد جهانی • ${faNum(b.total)} بازیکن`;
   }
 }
 

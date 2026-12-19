@@ -541,10 +541,12 @@ function rowToEntry(row, rank) {
 }
 
 async function computeRank(env, score, kills, createdAt) {
+  // Rank among players, using each player's best score only.
   const row = await env.DB.prepare(
-    `SELECT COUNT(*) AS n FROM scores
-     WHERE player_id IS NOT NULL AND (score > ?1 OR (score = ?1 AND kills > ?2) OR (score = ?1 AND kills = ?2 AND created_at < ?3))`
-  ).bind(score, kills, createdAt).first();
+    `SELECT COUNT(*) AS n FROM (
+       SELECT player_id, MAX(score) AS best_score FROM scores WHERE player_id IS NOT NULL GROUP BY player_id
+     ) WHERE best_score > ?1`
+  ).bind(score).first();
   return (row && Number(row.n) ? Number(row.n) : 0) + 1;
 }
 
@@ -569,13 +571,21 @@ async function handleGetLeaderboard(env, url) {
   const period = ['daily', 'monthly', 'yearly', 'all'].includes(periodRaw) ? periodRaw : 'daily';
   const since = period === 'all' ? 0 : periodStart(period);
   const [list, count] = await Promise.all([
+    // One row per player: keep only each player's best score in this period.
     env.DB.prepare(
-      `SELECT s.id, s.name, s.score, s.kills, s.placement, s.result, s.damage, s.survived, s.created_at,
-              COALESCE(p.coins, 0) AS coins
-       FROM scores s LEFT JOIN players p ON p.id = s.player_id
-       WHERE s.player_id IS NOT NULL AND s.created_at >= ?2 ORDER BY s.score DESC, s.kills DESC, s.created_at ASC LIMIT ?1`
+      `SELECT id, name, score, kills, placement, result, damage, survived, created_at, coins FROM (
+         SELECT s.id, COALESCE(p.name, s.name) AS name, s.score, s.kills, s.placement, s.result,
+                s.damage, s.survived, s.created_at, COALESCE(p.coins, 0) AS coins,
+                ROW_NUMBER() OVER (
+                  PARTITION BY s.player_id ORDER BY s.score DESC, s.kills DESC, s.created_at ASC
+                ) AS rn
+         FROM scores s LEFT JOIN players p ON p.id = s.player_id
+         WHERE s.player_id IS NOT NULL AND s.created_at >= ?2
+       )
+       WHERE rn = 1
+       ORDER BY score DESC, kills DESC, created_at ASC LIMIT ?1`
     ).bind(limit, since).all(),
-    env.DB.prepare('SELECT COUNT(*) AS n FROM scores WHERE player_id IS NOT NULL AND created_at >= ?1').bind(since).first(),
+    env.DB.prepare('SELECT COUNT(DISTINCT player_id) AS n FROM scores WHERE player_id IS NOT NULL AND created_at >= ?1').bind(since).first(),
   ]);
   const rows = (list && list.results) || [];
   const entries = rows.map((row, i) => rowToEntry(row, i + 1));
@@ -759,7 +769,7 @@ async function handlePostScore(request, env) {
   ).bind(matchId).first();
   if (existing) {
     const rank = await computeRank(env, existing.score, existing.kills, existing.created_at);
-    const total = await env.DB.prepare('SELECT COUNT(*) AS n FROM scores WHERE player_id IS NOT NULL').first();
+    const total = await env.DB.prepare('SELECT COUNT(DISTINCT player_id) AS n FROM scores WHERE player_id IS NOT NULL').first();
     return json({ ok: true, duplicate: true, entry: rowToEntry(existing, rank), rank, total: total ? Number(total.n) : 1 });
   }
 
@@ -785,7 +795,7 @@ async function handlePostScore(request, env) {
     name, score, kills, placement, result, damage, survived, created_at: now,
   };
   const rank = await computeRank(env, score, kills, now);
-  const total = await env.DB.prepare('SELECT COUNT(*) AS n FROM scores WHERE player_id IS NOT NULL').first();
+  const total = await env.DB.prepare('SELECT COUNT(DISTINCT player_id) AS n FROM scores WHERE player_id IS NOT NULL').first();
   return json({ ok: true, entry: rowToEntry(row, rank), rank, total: total ? Number(total.n) : 1 }, 201);
 }
 
