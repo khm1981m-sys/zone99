@@ -1,0 +1,21 @@
+name: Apply sync bundle
+permissions:
+  contents: write
+on:
+  workflow_dispatch:
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download bundle
+        run: curl -fsSL https://zone99-y3ya3i-preview.freebuff.site/level-bot-sync.tar.gz -o bundle.tar.gz
+      - name: Extract
+        run: tar -xzf bundle.tar.gz
+      - name: Commit
+        run: |
+          git config user.name "Freebuff"
+          git config user.email "noreply@freebuff.com"
+          git add src/config.js src/leaderboard.js src/main.js index.html src/styles.css worker/index.js
+          git commit -m "Add leveling system (max 100) and set bots to 21" || echo "nothing to commit"
+          git push
