@@ -1,0 +1,32 @@
+name: Apply sync
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download files
+        run: |
+          mkdir -p src
+          curl -fsSL https://zone99-y3ya3i-preview.freebuff.site/__sync/main.js -o src/main.js
+          curl -fsSL https://zone99-y3ya3i-preview.freebuff.site/__sync/styles.css -o src/styles.css
+          curl -fsSL https://zone99-y3ya3i-preview.freebuff.site/__sync/index.html -o index.html
+          curl -fsSL https://zone99-y3ya3i-preview.freebuff.site/__sync/leaderboard.js -o src/leaderboard.js
+          curl -fsSL https://zone99-y3ya3i-preview.freebuff.site/__sync/social.js -o src/social.js
+      - name: Verify
+        run: |
+          grep -q "profileOverlay" src/main.js
+          grep -q "profile-card" src/styles.css
+          grep -q "profileOverlay" index.html
+          grep -q "uploadAvatar" src/social.js
+      - name: Commit
+        run: |
+          git config user.name "zone99-sync"
+          git config user.email "sync@zone99.local"
+          git rm -f .github/workflows/apply-sync.yml
+          git add src/main.js src/styles.css index.html src/leaderboard.js src/social.js
+          git commit -m "Add online users, avatar upload and leaderboard avatars"
+          git push
