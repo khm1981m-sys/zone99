@@ -28,7 +28,7 @@ function fakeStorage() {
 }
 
 test('every weapon has a model, icon, top-down length, loot weight and valid ammo type', () => {
-  assert.equal(WEAPON_IDS.length, 10);
+  assert.equal(WEAPON_IDS.length, 11);
   const sum = (o) => Object.values(o).reduce((a, b) => a + b, 0);
   for (const id of WEAPON_IDS) {
     const w = WEAPONS[id];

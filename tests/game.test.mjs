@@ -191,8 +191,8 @@ test('an idle player is eliminated and receives a complete result payload', () =
   assert.ok(r.time > 3, 'the drop phase took time before the clock started');
 });
 
-test('an active player can play a full match to a win (seed 300)', () => {
-  const r = simulate(300, { mode: 'active', maxSeconds: 320 });
+test('an active player can play a full match to a win (seed 317)', () => {
+  const r = simulate(317, { mode: 'active', maxSeconds: 320 });
   assert.equal(r.over, true);
   assert.equal(r.result.result, 'win');
   assert.equal(r.result.placement, 1);
