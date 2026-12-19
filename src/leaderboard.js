@@ -6,6 +6,7 @@ import { apiUrl } from './api.js';
 
 const PROFILE_KEY = 'zone99.profile.v1';
 const LOCAL_BOARD_KEY = 'zone99.leaderboard.v2';
+const BOARD_CACHE_KEY = 'zone99.leaderboard.cache.v1';
 // Online leaderboard API. The same Worker also serves the preview site; GitHub
 // Pages calls it from another origin (CORS is enabled on the Worker).
 const API_URL = apiUrl('leaderboard');
@@ -171,7 +172,7 @@ async function fetchWithTimeout(url, options = {}, ms = 4500) {
 
 // Fetch JSON with a longer timeout and one retry. Slow cloud cold starts and
 // short network drops should not push the board into offline mode.
-async function requestJson(url, options = {}, ms = 9000, tries = 2) {
+async function requestJson(url, options = {}, ms = 9000, tries = 3) {
   let lastErr;
   for (let i = 0; i < tries; i++) {
     try {
@@ -188,7 +189,7 @@ async function requestJson(url, options = {}, ms = 9000, tries = 2) {
       lastErr = err;
       // Client errors (except 429) will not get better by retrying.
       if (err.status && err.status < 500 && err.status !== 429) throw err;
-      if (i < tries - 1) await new Promise((resolve) => setTimeout(resolve, 600));
+      if (i < tries - 1) await new Promise((resolve) => setTimeout(resolve, 500 * (i + 1)));
     }
   }
   throw lastErr;
@@ -197,17 +198,24 @@ async function requestJson(url, options = {}, ms = 9000, tries = 2) {
 export async function fetchLeaderboard(period = 'daily') {
   const p = ['daily', 'monthly', 'yearly', 'all'].includes(String(period)) ? period : 'daily';
   try {
-    const data = await requestJson(`${API_URL}?limit=50&period=${encodeURIComponent(p)}`, { headers: { Accept: 'application/json' }, cache: 'no-store' }, 9000, 2);
+    const data = await requestJson(`${API_URL}?limit=50&period=${encodeURIComponent(p)}`, { headers: { Accept: 'application/json' }, cache: 'no-store' }, 9000, 3);
     if (!data || !Array.isArray(data.entries)) throw new Error('Bad payload');
     const entries = data.entries.map((e, i) => ({
       rank: e.rank || i + 1, name: sanitizeName(e.name || 'مبارز'), score: Math.round(e.score || 0),
-      kills: Math.max(0, Math.round(e.kills || 0)), placement: Math.max(1, Math.round(e.placement || 36)),
+      kills: Math.max(0, Math.round(e.kills || 0)), placement: Math.max(1, Math.round(e.placement || 22)),
       result: e.result === 'win' ? 'win' : 'eliminated', damage: Math.max(0, Math.round(e.damage || 0)),
       survived: Math.max(0, Math.round(e.survived || 0)), coins: Math.max(0, Math.round(Number(e.coins) || 0)),
       createdAt: Number(e.createdAt) || 0, isLocal: false, avatar: typeof e.avatar === 'string' ? e.avatar : '',
     }));
-    return { entries, total: Number(data.total) || entries.length, offline: false, updatedAt: Number(data.updatedAt) || Date.now() };
+    const out = { entries, total: Number(data.total) || entries.length, offline: false, updatedAt: Number(data.updatedAt) || Date.now() };
+    try { localStorage.setItem(BOARD_CACHE_KEY, JSON.stringify({ period: p, entries: out.entries, total: out.total, updatedAt: out.updatedAt })); } catch (e) {}
+    return out;
   } catch (err) {
+    let cached = null;
+    try { cached = JSON.parse(localStorage.getItem(BOARD_CACHE_KEY) || 'null'); } catch (e) { cached = null; }
+    if (cached && Array.isArray(cached.entries) && cached.period === p) {
+      return { entries: cached.entries, total: cached.total || cached.entries.length, offline: true, stale: true, updatedAt: cached.updatedAt || Date.now(), error: String(err && err.message || err) };
+    }
     const entries = rankEntries(getLocalScores()).slice(0, MAX_LOCAL);
     return { entries, total: entries.length, offline: true, error: String(err && err.message || err) };
   }
@@ -219,7 +227,7 @@ export async function submitScore(payload) {
     name: sanitizeName(payload.name),
     score: Math.round(payload.score || 0),
     kills: Math.round(payload.kills || 0),
-    placement: Math.round(payload.placement || 36),
+    placement: Math.round(payload.placement || 22),
     result: payload.result === 'win' ? 'win' : 'eliminated',
     damage: Math.round(payload.damage || 0),
     survived: Math.round(payload.survived || 0),

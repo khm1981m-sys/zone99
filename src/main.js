@@ -368,6 +368,9 @@ async function refreshLeaderboard(force = false, period = state.board.period || 
   } catch (err) {
     res = { entries: [], total: 0, offline: true };
   }
+  if (res.offline && (!res.entries || !res.entries.length) && state.board && state.board.entries && state.board.entries.length) {
+    res = { ...res, entries: state.board.entries, total: state.board.total || res.total };
+  }
   state.board = { ...res, loading: false, updatedAt: Date.now(), period: res.period || period };
   renderMenuBoard();
   if (state.overlay === 'leaderboard') renderFullBoard();
