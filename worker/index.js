@@ -8,7 +8,7 @@ const SCORE_RULES = {
   survivalPerSecond: 1.2,
   survivalCap: 1200,
 };
-const TOTAL_PLAYERS = 22;
+const TOTAL_PLAYERS = 21;
 const MAX_NAME = 20;
 const RATE_LIMIT_PER_MINUTE = 24;
 const RATE_WINDOW_MS = 60_000;

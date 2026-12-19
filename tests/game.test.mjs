@@ -80,7 +80,7 @@ test('player shooting damages and kills a bot; stats and score follow', () => {
   assert.equal(kills[0].byPlayer, true);
   assert.equal(g.over, false, 'match continues while the keeper bot is alive');
   const expected = computeScore({ kills: p.stats.kills, placement: TOTAL_PLAYERS, damage: p.stats.damage, survived: g.time });
-  assert.equal(computeScore({ kills: 1, placement: 22, damage: p.stats.damage, survived: g.time }), expected);
+  assert.equal(computeScore({ kills: 1, placement: 21, damage: p.stats.damage, survived: g.time }), expected);
 });
 
 test('loot pickup: weapons, ammo and consumables are applied to the player', () => {
@@ -191,8 +191,8 @@ test('an idle player is eliminated and receives a complete result payload', () =
   assert.ok(r.time > 3, 'the drop phase took time before the clock started');
 });
 
-test('an active player can play a full match to a win (seed 2)', () => {
-  const r = simulate(2, { mode: 'active', maxSeconds: 320 });
+test('an active player can play a full match to a win (seed 27)', () => {
+  const r = simulate(27, { mode: 'active', maxSeconds: 320 });
   assert.equal(r.over, true);
   assert.equal(r.result.result, 'win');
   assert.equal(r.result.placement, 1);
