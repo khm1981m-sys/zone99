@@ -520,6 +520,14 @@ async function ensureSchema(env) {
       )`),
       env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_duels_challenger ON duels(challenger_id, updated_at)'),
       env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_duels_opponent ON duels(opponent_id, updated_at)'),
+      env.DB.prepare(`CREATE TABLE IF NOT EXISTS chat_messages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        player_id TEXT NOT NULL,
+        player_name TEXT NOT NULL,
+        text TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      )`),
+      env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_chat_created ON chat_messages(created_at DESC)'),
     ]);
   })().catch((err) => {
     schemaReady = null;
@@ -852,6 +860,30 @@ async function handlePostScore(request, env) {
 
 export { computeScore, sanitizeName, clampInt };
 
+async function handleSendChat(request, env, auth) {
+  await ensureSchema(env);
+  const parsed = await readJsonBody(request);
+  if (parsed.error) return parsed.error;
+  const body = parsed.body || {};
+  const text = String(body.text || '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 200);
+  if (!text) return json({ error: 'empty_message' }, 400);
+  const now = Date.now();
+  await env.DB.prepare('INSERT INTO chat_messages (player_id, player_name, text, created_at) VALUES (?1, ?2, ?3, ?4)')
+    .bind(auth.row.id, auth.row.name, text, now).run();
+  return json({ ok: true, created_at: now });
+}
+
+async function handleGetChat(env, url) {
+  await ensureSchema(env);
+  const limit = clampInt(url.searchParams.get('limit') || 50, 1, 100, 50);
+  const since = Number(url.searchParams.get('since') || 0);
+  const rows = await env.DB.prepare(
+    'SELECT id, player_id, player_name, text, created_at FROM chat_messages WHERE created_at > ?1 ORDER BY created_at ASC LIMIT ?2'
+  ).bind(since, limit).all();
+  const messages = (rows && rows.results) || [];
+  return json({ ok: true, messages });
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -959,6 +991,13 @@ export default {
         const auth = await requirePlayer(request, env);
         if (auth.error) return auth.error;
         return await handleRemoveFriend(env, auth.row, url.pathname.slice('/api/friends/'.length));
+      }
+      if (url.pathname === '/api/chat') {
+        const auth = await requirePlayer(request, env);
+        if (auth.error) return auth.error;
+        if (request.method === 'GET') return await handleGetChat(env, url);
+        if (request.method === 'POST') return await handleSendChat(request, env, auth);
+        return json({ error: 'method_not_allowed' }, 405, { Allow: 'GET, POST' });
       }
       if (url.pathname.startsWith('/api/')) {
         return json({ error: 'not_found' }, 404);

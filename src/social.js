@@ -323,3 +323,21 @@ export async function fetchOnlinePlayers() {
   }
   return Array.isArray(res.data.players) ? res.data.players : [];
 }
+
+export async function sendChatMessage(text) {
+  const p = getProfile();
+  if (!p.authToken) return { ok: false };
+  const res = await apiFetch('chat', {
+    method: 'POST',
+    headers: authHeaders(p.authToken, { 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ text }),
+  }, 5000);
+  return res;
+}
+
+export async function fetchChatMessages(since = 0) {
+  const p = getProfile();
+  const res = await apiFetch(`chat?since=${since}&limit=50`, { headers: authHeaders(p.authToken) }, 5000);
+  if (!res.ok || !res.data) return [];
+  return Array.isArray(res.data.messages) ? res.data.messages : [];
+}

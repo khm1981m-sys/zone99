@@ -35,6 +35,7 @@
           <button class="nav-link" data-nav="leaderboard" type="button">لیدربورد</button>
           <button class="nav-link" data-nav="friends" type="button">دوستان</button>
           <button class="nav-link" data-nav="profile" type="button">پروفایل</button>
+          <button class="nav-link" data-nav="chat" type="button">چت</button>
           <button class="nav-link" data-nav="missions" type="button">ماموریت‌های روزانه</button>
           <button class="nav-link" data-nav="shop" type="button">فروشگاه</button>
           <button class="nav-link" data-nav="guide" type="button">راهنمای عملیات</button>
@@ -403,6 +404,22 @@
         </div>
         <p class="overlay-desc">آمار و اطلاعات حساب تو در یک نگاه.</p>
         <div id="profileBody" class="profile-body" aria-live="polite"></div>
+      </div>
+    </div>
+
+    <div id="chatOverlay" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="chatTitle">
+      <div class="overlay-card profile-card">
+        <div class="overlay-head">
+          <div><span class="kicker">چت جهانی</span><h2 id="chatTitle">چت</h2></div>
+          <button class="overlay-close" id="chatCloseBtn" type="button" aria-label="بستن">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+          </button>
+        </div>
+        <div id="chatMessages" class="profile-body" style="max-height:320px;overflow:auto;"></div>
+        <div style="display:flex;gap:8px;margin-top:12px;">
+          <input id="chatInput" type="text" placeholder="پیام..." style="flex:1;padding:8px;border-radius:8px;border:1px solid #ccc;" />
+          <button id="chatSendBtn" type="button">ارسال</button>
+        </div>
       </div>
     </div>
 

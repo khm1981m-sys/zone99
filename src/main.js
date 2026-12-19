@@ -25,6 +25,7 @@ import {
   setAccountPassword, recoverAccount,
   fetchDuels, createDuel, acceptDuel, submitDuelScore, sendDuelLive, fetchDuelLive,
   uploadAvatar, pingPlayer, fetchOnlinePlayers,
+  sendChatMessage, fetchChatMessages,
 } from './social.js';
 
 // ---------------------------------------------------------------------------
@@ -55,6 +56,7 @@ const IDS = [
   'shopOverlay', 'shopCloseBtn', 'shopCoins', 'shopList',
   'missionsQuickBtn', 'friendsOverlay', 'friendsCloseBtn', 'friendsMyId', 'friendsCopyIdBtn',
   'profileOverlay', 'profileCloseBtn', 'profileBody', 'profileBtn',
+  'chatOverlay', 'chatCloseBtn', 'chatMessages', 'chatInput', 'chatSendBtn',
   'friendAddForm', 'friendIdInput', 'friendAddBtn', 'friendsList', 'friendsStatus', 'duelsList', 'duelsStatus', 'duelBar',
   'accountPasswordForm', 'accountPasswordInput', 'accountCurrentPasswordInput', 'accountPasswordSaveBtn',
   'accountRecoverForm', 'recoverIdInput', 'recoverPasswordInput', 'recoverBtn',
@@ -825,6 +827,48 @@ async function openProfile() {
   } catch (err) { /* ignore */ }
 }
 
+function escapeHtml(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+async function openChat() {
+  hideAllOverlays();
+  state.overlay = 'chat';
+  resetInputs();
+  if (els.chatOverlay) els.chatOverlay.classList.remove('hidden');
+  renderChat([]);
+  try {
+    state.profile = state.profile || await ensurePlayer();
+  } catch (err) { /* ignore */ }
+  await refreshChat();
+  if (state.chatTimer) clearInterval(state.chatTimer);
+  state.chatTimer = setInterval(refreshChat, 5000);
+}
+
+async function refreshChat() {
+  try {
+    const msgs = await fetchChatMessages(state.chatSince || 0);
+    if (msgs.length) {
+      state.chatSince = Math.max(state.chatSince || 0, ...msgs.map(m => m.created_at || 0));
+      state.chatMessages = (state.chatMessages || []).concat(msgs).slice(-100);
+      renderChat(state.chatMessages);
+    }
+  } catch (err) { /* ignore */ }
+}
+
+function renderChat(messages) {
+  if (!els.chatMessages) return;
+  const list = messages || state.chatMessages || [];
+  els.chatMessages.innerHTML = list.map(m => `<div style="margin:4px 0;"><b>${escapeHtml(m.player_name || 'مبارز')}</b>: ${escapeHtml(m.text || '')}</div>`).join('');
+  els.chatMessages.scrollTop = els.chatMessages.scrollHeight;
+}
+
+async function closeChat() {
+  if (state.chatTimer) { clearInterval(state.chatTimer); state.chatTimer = null; }
+  if (els.chatOverlay) els.chatOverlay.classList.add('hidden');
+  state.overlay = null;
+}
+
 async function copyPlayerId() {
   const id = state.profile && state.profile.playerId;
   if (!id) return;
@@ -877,6 +921,7 @@ function hideAllOverlays() {
   els.friendsOverlay.classList.add('hidden');
   if (els.profileOverlay) els.profileOverlay.classList.add('hidden');
   if (els.shopOverlay) els.shopOverlay.classList.add('hidden');
+  if (els.chatOverlay) els.chatOverlay.classList.add('hidden');
   els.leaderboardOverlay.style.zIndex = '';
 }
 
@@ -1090,6 +1135,7 @@ function resetInputs() {
 
 function closeOverlay() {
   if (state.duelsTimer) { clearInterval(state.duelsTimer); state.duelsTimer = null; }
+  if (state.chatTimer) { clearInterval(state.chatTimer); state.chatTimer = null; }
   hideAllOverlays();
   state.overlay = null;
   resetInputs();
@@ -1910,6 +1956,15 @@ function setupMenuUI() {
   });
   els.friendsCloseBtn.addEventListener('click', closeOverlay);
   if (els.profileCloseBtn) els.profileCloseBtn.addEventListener('click', closeOverlay);
+  if (els.chatCloseBtn) els.chatCloseBtn.addEventListener('click', closeOverlay);
+  if (els.chatSendBtn) els.chatSendBtn.addEventListener('click', async () => {
+    const input = els.chatInput;
+    const text = input ? input.value.trim() : '';
+    if (!text) return;
+    if (input) input.value = '';
+    try { await sendChatMessage(text); } catch (err) { /* ignore */ }
+    await refreshChat();
+  });
   els.menuSoundBtn.addEventListener('click', toggleSound);
   els.gameSoundBtn.addEventListener('click', toggleSound);
   els.menuFullBtn.addEventListener('click', toggleFullscreen);
@@ -1925,6 +1980,7 @@ function setupMenuUI() {
       if (nav === 'leaderboard') openLeaderboard('menu');
       else if (nav === 'friends') openFriends();
       else if (nav === 'profile') openProfile();
+      else if (nav === 'chat') openChat();
       else if (nav === 'guide') openGuide();
       else if (nav === 'missions') openMissions();
       else if (nav === 'shop') openShop();
