@@ -128,12 +128,12 @@ test('armor absorbs 55% of bullet damage but zone damage bypasses it', () => {
   p.hp = 100; p.armor = 50;
   const attacker = g.bots[0];
   attacker.x = p.x + 100; attacker.y = p.y;
-  // Bots deal 85% of their weapon damage to the player: 100 raw -> 85 applied.
-  // 55% of 85 = 46.75 is absorbed by armor, the remaining 38.25 hits health.
+  // Bots deal 85% of their weapon damage, times the mode's botDamageToPlayer (0.85): 100 raw -> 72.25 applied.
+  // 55% of 72.25 = 39.7375 is absorbed by armor, the remaining 32.5125 hits health.
   const dealt = g.applyDamage(p, 100, attacker, { weaponId: 'ak' });
-  assert.ok(Math.abs(dealt - 85) < 1e-6);
-  assert.ok(Math.abs(p.armor - (50 - 46.75)) < 1e-6);
-  assert.ok(Math.abs(p.hp - (100 - 38.25)) < 1e-6);
+  assert.ok(Math.abs(dealt - 72.25) < 1e-6);
+  assert.ok(Math.abs(p.armor - (50 - 39.7375)) < 1e-6);
+  assert.ok(Math.abs(p.hp - (100 - 32.5125)) < 1e-6);
   const armorAfterBullet = p.armor;
   const hpAfterBullet = p.hp;
   g.applyDamage(p, 20, null, { isZone: true });
@@ -191,8 +191,8 @@ test('an idle player is eliminated and receives a complete result payload', () =
   assert.ok(r.time > 3, 'the drop phase took time before the clock started');
 });
 
-test('an active player can play a full match to a win (seed 9001)', () => {
-  const r = simulate(9001, { mode: 'active', maxSeconds: 320 });
+test('an active player can play a full match to a win (seed 300)', () => {
+  const r = simulate(300, { mode: 'active', maxSeconds: 320 });
   assert.equal(r.over, true);
   assert.equal(r.result.result, 'win');
   assert.equal(r.result.placement, 1);

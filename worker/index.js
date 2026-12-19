@@ -154,6 +154,7 @@ function publicPlayer(row) {
     coins: Number(row.coins) || 0,
     hasPassword: !!row.password_hash,
     createdAt: Number(row.created_at) || 0,
+    avatar: row.avatar || '',
   };
 }
 
@@ -404,7 +405,7 @@ async function handleCoinTransfer(request, env, me) {
   return json({ ok: true, coins: next, amount, to: { id: target.id, name: target.name } });
 }
 
-const PLAYER_COLS = 'id, name, email, google_sub, best_score, created_at, coins, password_hash';
+const PLAYER_COLS = 'id, name, email, google_sub, best_score, created_at, coins, password_hash, avatar, last_seen';
 const MAX_COIN_AMOUNT = 1000000;
 const MAX_TRANSFER_AMOUNT = 100000;
 
@@ -443,6 +444,8 @@ async function ensureSchema(env) {
       try { await env.DB.prepare('ALTER TABLE scores ADD COLUMN player_id TEXT').run(); } catch (err) { /* column already exists */ }
       try { await env.DB.prepare('ALTER TABLE players ADD COLUMN coins INTEGER NOT NULL DEFAULT 0').run(); } catch (err) { /* column already exists */ }
       try { await env.DB.prepare('ALTER TABLE players ADD COLUMN password_hash TEXT').run(); } catch (err) { /* column already exists */ }
+      try { await env.DB.prepare('ALTER TABLE players ADD COLUMN avatar TEXT').run(); } catch (err) { /* column already exists */ }
+      try { await env.DB.prepare('ALTER TABLE players ADD COLUMN last_seen INTEGER NOT NULL DEFAULT 0').run(); } catch (err) { /* column already exists */ }
       for (const col of [
         'challenger_x REAL', 'challenger_y REAL', 'challenger_alive INTEGER NOT NULL DEFAULT 0',
         'challenger_live_at INTEGER NOT NULL DEFAULT 0', 'challenger_live_score INTEGER NOT NULL DEFAULT 0',
@@ -479,6 +482,8 @@ async function ensureSchema(env) {
         best_score INTEGER NOT NULL DEFAULT 0,
         coins INTEGER NOT NULL DEFAULT 0,
         password_hash TEXT,
+        avatar TEXT,
+        last_seen INTEGER NOT NULL DEFAULT 0,
         created_at INTEGER NOT NULL,
         updated_at INTEGER NOT NULL
       )`),
@@ -537,6 +542,7 @@ function rowToEntry(row, rank) {
     survived: row.survived,
     coins: Math.max(0, Math.round(Number(row.coins) || 0)),
     createdAt: row.created_at,
+    avatar: row.avatar || '',
   };
 }
 
@@ -573,9 +579,9 @@ async function handleGetLeaderboard(env, url) {
   const [list, count] = await Promise.all([
     // One row per player: keep only each player's best score in this period.
     env.DB.prepare(
-      `SELECT id, name, score, kills, placement, result, damage, survived, created_at, coins FROM (
+      `SELECT id, name, score, kills, placement, result, damage, survived, created_at, coins, avatar FROM (
          SELECT s.id, COALESCE(p.name, s.name) AS name, s.score, s.kills, s.placement, s.result,
-                s.damage, s.survived, s.created_at, COALESCE(p.coins, 0) AS coins,
+                s.damage, s.survived, s.created_at, COALESCE(p.coins, 0) AS coins, p.avatar AS avatar,
                 ROW_NUMBER() OVER (
                   PARTITION BY s.player_id ORDER BY s.score DESC, s.kills DESC, s.created_at ASC
                 ) AS rn
@@ -685,14 +691,57 @@ async function handleUpdateMe(request, env, row) {
   return json({ ok: true, player: publicPlayer({ ...row, name }) });
 }
 
+const MAX_AVATAR_CHARS = 150000;
+
+function sanitizeAvatar(raw) {
+  const s = String(raw == null ? '' : raw).trim();
+  if (!s) return '';
+  if (s.length > MAX_AVATAR_CHARS) return null;
+  if (!/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(s)) return null;
+  return s;
+}
+
+async function handleAvatarUpload(request, env, me) {
+  const parsed = await readJsonBody(request);
+  if (parsed.error) return parsed.error;
+  const avatar = sanitizeAvatar(parsed.body.avatar);
+  if (avatar === null) return json({ error: 'invalid_avatar', message: 'Avatar must be a small image data URL' }, 400);
+  await env.DB.prepare('UPDATE players SET avatar = ?2, updated_at = ?3 WHERE id = ?1')
+    .bind(me.row.id, avatar || null, Date.now()).run();
+  return json({ ok: true, player: publicPlayer({ ...me.row, avatar }) });
+}
+
+async function handlePing(env, me) {
+  const now = Date.now();
+  await env.DB.prepare('UPDATE players SET last_seen = ?2, updated_at = ?3 WHERE id = ?1')
+    .bind(me.row.id, now, now).run();
+  return json({ ok: true, lastSeen: now });
+}
+
+async function handleOnlinePlayers(env) {
+  await ensureSchema(env);
+  const cutoff = Date.now() - 120000;
+  const res = await env.DB.prepare(
+    'SELECT id, name, avatar, best_score, last_seen FROM players WHERE last_seen >= ?1 ORDER BY last_seen DESC LIMIT 100'
+  ).bind(cutoff).all();
+  const players = ((res && res.results) || []).map((r) => ({
+    id: r.id,
+    name: r.name,
+    avatar: r.avatar || '',
+    bestScore: Number(r.best_score) || 0,
+    lastSeen: Number(r.last_seen) || 0,
+  }));
+  return json({ players, count: players.length, updatedAt: Date.now() });
+}
+
 async function listFriends(env, playerId) {
   const res = await env.DB.prepare(
-    `SELECT p.id, p.name, p.best_score, p.google_sub, p.created_at, f.created_at AS added_at
+    `SELECT p.id, p.name, p.best_score, p.google_sub, p.created_at, p.avatar, f.created_at AS added_at
      FROM friends f JOIN players p ON p.id = f.friend_id
      WHERE f.player_id = ?1 ORDER BY f.created_at DESC LIMIT ?2`
   ).bind(playerId, MAX_FRIENDS).all();
   return ((res && res.results) || []).map((r) => ({
-    id: r.id, name: r.name, bestScore: Number(r.best_score) || 0, addedAt: Number(r.added_at) || 0,
+    id: r.id, name: r.name, bestScore: Number(r.best_score) || 0, addedAt: Number(r.added_at) || 0, avatar: r.avatar || '',
   }));
 }
 
@@ -777,9 +826,11 @@ async function handlePostScore(request, env) {
   // Every finished match goes on the board, even when the player row has not
   // been created yet (a valid player ID is enough).
   const playerIdToStore = submittedBy;
+  let submitterAvatar = '';
   if (submittedBy) {
-    const playerExists = await env.DB.prepare('SELECT id FROM players WHERE id = ?1').bind(submittedBy).first();
+    const playerExists = await env.DB.prepare('SELECT id, avatar FROM players WHERE id = ?1').bind(submittedBy).first();
     if (playerExists) {
+      submitterAvatar = playerExists.avatar || '';
       await env.DB.prepare('UPDATE players SET best_score = MAX(best_score, ?2), updated_at = ?3 WHERE id = ?1')
         .bind(submittedBy, score, now).run();
     }
@@ -792,7 +843,7 @@ async function handlePostScore(request, env) {
 
   const row = {
     id: inserted && inserted.meta ? inserted.meta.last_row_id : null,
-    name, score, kills, placement, result, damage, survived, created_at: now,
+    name, score, kills, placement, result, damage, survived, created_at: now, avatar: submitterAvatar,
   };
   const rank = await computeRank(env, score, kills, now);
   const total = await env.DB.prepare('SELECT COUNT(DISTINCT player_id) AS n FROM scores WHERE player_id IS NOT NULL').first();
@@ -830,6 +881,22 @@ export default {
         if (request.method === 'GET') return json({ ok: true, player: publicPlayer(auth.row) });
         if (request.method === 'PATCH') return await handleUpdateMe(request, env, auth.row);
         return json({ error: 'method_not_allowed' }, 405, { Allow: 'GET, PATCH' });
+      }
+      if (url.pathname === '/api/players/avatar') {
+        const auth = await requirePlayer(request, env);
+        if (auth.error) return auth.error;
+        if (request.method === 'POST') return await handleAvatarUpload(request, env, auth);
+        return json({ error: 'method_not_allowed' }, 405, { Allow: 'POST' });
+      }
+      if (url.pathname === '/api/players/ping') {
+        const auth = await requirePlayer(request, env);
+        if (auth.error) return auth.error;
+        if (request.method === 'POST') return await handlePing(env, auth);
+        return json({ error: 'method_not_allowed' }, 405, { Allow: 'POST' });
+      }
+      if (url.pathname === '/api/players/online') {
+        if (request.method !== 'GET') return json({ error: 'method_not_allowed' }, 405, { Allow: 'GET' });
+        return await handleOnlinePlayers(env);
       }
       if (url.pathname === '/api/coins/sync') {
         const auth = await requirePlayer(request, env);
