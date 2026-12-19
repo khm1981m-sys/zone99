@@ -1,4 +1,6 @@
 name: Apply sync bundle
+permissions:
+  contents: write
 on:
   workflow_dispatch:
 jobs:
@@ -14,6 +16,8 @@ jobs:
         run: |
           git config user.name "Freebuff"
           git config user.email "noreply@freebuff.com"
+          git status --short
           git add src/main.js worker/index.js
+          git diff --cached --stat
           git commit -m "Add global coin event support" || echo "nothing to commit"
           git push
