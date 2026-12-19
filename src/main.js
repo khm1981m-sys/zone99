@@ -2250,7 +2250,6 @@ function startGame() {
   document.body.dataset.screen = 'game';
   els.menuScreen.classList.add('hidden');
   els.gameScreen.classList.remove('hidden');
-  try { if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => {}); } catch (e) {}
   state.touch = state.isTouchDevice;
   document.body.classList.toggle('touch', state.touch);
   els.touchControls.setAttribute('aria-hidden', state.touch ? 'false' : 'true');
@@ -2325,7 +2324,6 @@ function exitToMenu() {
   state.screen = 'menu';
   document.body.dataset.screen = 'menu';
   els.gameScreen.classList.add('hidden');
-  try { if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch (e) {}
   els.menuScreen.classList.remove('hidden');
   stopDuelLive();
   state.game = null;
