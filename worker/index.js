@@ -535,6 +535,7 @@ function rowToEntry(row, rank) {
     result: row.result === 'win' ? 'win' : 'eliminated',
     damage: row.damage,
     survived: row.survived,
+    coins: Math.max(0, Math.round(Number(row.coins) || 0)),
     createdAt: row.created_at,
   };
 }
@@ -569,8 +570,10 @@ async function handleGetLeaderboard(env, url) {
   const since = period === 'all' ? 0 : periodStart(period);
   const [list, count] = await Promise.all([
     env.DB.prepare(
-      `SELECT id, name, score, kills, placement, result, damage, survived, created_at
-       FROM scores WHERE player_id IS NOT NULL AND created_at >= ?2 ORDER BY score DESC, kills DESC, created_at ASC LIMIT ?1`
+      `SELECT s.id, s.name, s.score, s.kills, s.placement, s.result, s.damage, s.survived, s.created_at,
+              COALESCE(p.coins, 0) AS coins
+       FROM scores s LEFT JOIN players p ON p.id = s.player_id
+       WHERE s.player_id IS NOT NULL AND s.created_at >= ?2 ORDER BY s.score DESC, s.kills DESC, s.created_at ASC LIMIT ?1`
     ).bind(limit, since).all(),
     env.DB.prepare('SELECT COUNT(*) AS n FROM scores WHERE player_id IS NOT NULL AND created_at >= ?1').bind(since).first(),
   ]);

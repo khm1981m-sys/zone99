@@ -121,6 +121,7 @@ function saveLocalScore(payload) {
     result: payload.result === 'win' ? 'win' : 'eliminated',
     damage: Math.max(0, Math.round(payload.damage || 0)),
     survived: Math.max(0, Math.round(payload.survived || 0)),
+    coins: Math.max(0, Math.round(payload.coins || 0)),
     createdAt: Date.now(),
     matchId: payload.matchId || uid('local'),
     isLocal: true,
@@ -178,7 +179,8 @@ export async function fetchLeaderboard(period = 'daily') {
       rank: e.rank || i + 1, name: sanitizeName(e.name || 'مبارز'), score: Math.round(e.score || 0),
       kills: Math.max(0, Math.round(e.kills || 0)), placement: Math.max(1, Math.round(e.placement || 36)),
       result: e.result === 'win' ? 'win' : 'eliminated', damage: Math.max(0, Math.round(e.damage || 0)),
-      survived: Math.max(0, Math.round(e.survived || 0)), createdAt: Number(e.createdAt) || 0, isLocal: false,
+      survived: Math.max(0, Math.round(e.survived || 0)), coins: Math.max(0, Math.round(Number(e.coins) || 0)),
+      createdAt: Number(e.createdAt) || 0, isLocal: false,
     }));
     return { entries, total: Number(data.total) || entries.length, offline: false, updatedAt: Number(data.updatedAt) || Date.now() };
   } catch (err) {

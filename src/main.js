@@ -13,6 +13,7 @@ import {
 } from './config.js';
 import { getDailyMissions, recordMissionProgress, claimMission } from './missions.js';
 import { SKINS, getSkin, isOwned } from './shop.js';
+import { apiFetch } from './api.js';
 import { faNum, formatTime, formatClockShort, faPercent, clamp } from './utils.js';
 import { weaponIconSVG } from './art.js';
 import {
@@ -196,7 +197,7 @@ function createGhostMenuRows(n = 5) {
   for (let i = 0; i < n; i++) {
     const row = document.createElement('div');
     row.className = 'board-row board-ghost';
-    row.innerHTML = '<span class="b-rank">—</span><div class="b-who"><span class="ghost-bar"></span><span class="ghost-bar short"></span></div><span class="b-kills"><span class="ghost-bar tiny"></span></span><span class="b-score"><span class="ghost-bar short"></span></span>';
+    row.innerHTML = '<span class="b-rank">—</span><div class="b-who"><span class="ghost-bar"></span><span class="ghost-bar short"></span></div><span class="b-kills"><span class="ghost-bar tiny"></span></span><span class="b-coins"><span class="ghost-bar tiny"></span></span><span class="b-score"><span class="ghost-bar short"></span></span>';
     frag.appendChild(row);
   }
   return frag;
@@ -208,7 +209,7 @@ function createSkeletonFull(n = 8) {
   for (let i = 0; i < n; i++) {
     const row = document.createElement('div');
     row.className = 'sk-row';
-    row.innerHTML = '<span class="sk-bar"></span><span class="sk-bar"></span><span class="sk-bar"></span><span class="sk-bar"></span><span class="sk-bar"></span>';
+    row.innerHTML = '<span class="sk-bar"></span><span class="sk-bar"></span><span class="sk-bar"></span><span class="sk-bar"></span><span class="sk-bar"></span><span class="sk-bar"></span>';
     wrap.appendChild(row);
   }
   return wrap;
@@ -256,6 +257,12 @@ function createBoardRow(entry, { full = false, highlight = false } = {}) {
   const ks = document.createElement('small');
   ks.textContent = 'حذف';
   kills.appendChild(ks);
+  const coins = document.createElement('span');
+  coins.className = 'b-coins';
+  coins.textContent = faNum(Math.max(0, Math.round(Number(entry.coins) || 0)), true);
+  const cs = document.createElement('small');
+  cs.textContent = 'سکه';
+  coins.appendChild(cs);
   const score = document.createElement('span');
   score.className = 'b-score';
   score.textContent = faNum(entry.score, true);
@@ -272,7 +279,7 @@ function createBoardRow(entry, { full = false, highlight = false } = {}) {
     result.appendChild(pill);
     row.appendChild(result);
   }
-  row.appendChild(score);
+  row.append(coins, score);
   return row;
 }
 
@@ -1940,6 +1947,30 @@ function exitToMenu() {
   refreshLeaderboard(true);
 }
 
+// Push the current coin balance to the server so the leaderboard can show it.
+async function syncCoinsToServer() {
+  try {
+    const p = await ensurePlayer();
+    if (!p || !p.authToken) return p || null;
+    const res = await apiFetch('coins/sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: `Bearer ${p.authToken}` },
+      body: JSON.stringify({ coins: Number(p.coins) || 0 }),
+    }, 5000);
+    if (res.ok && res.data && Number.isFinite(Number(res.data.coins))) {
+      const coins = Math.max(0, Math.round(Number(res.data.coins)));
+      if (coins !== p.coins) {
+        state.profile = saveProfile({ coins });
+        renderAccount();
+      }
+      return state.profile;
+    }
+    return p;
+  } catch (err) {
+    return null;
+  }
+}
+
 function showEndScreen(result) {
   if (!result || state.end.shown) return;
   hideAllOverlays();
@@ -2036,7 +2067,12 @@ function showEndScreen(result) {
     });
   }
 
-  submitScore({ ...result, playerId: getProfile().playerId }).then((res) => {
+  // Sync the new coin balance first so the refreshed board shows it at once.
+  syncCoinsToServer().then((p) => submitScore({
+    ...result,
+    playerId: (p && p.playerId) || getProfile().playerId,
+    coins: p && Number.isFinite(Number(p.coins)) ? Number(p.coins) : (state.profile.coins || 0),
+  })).then((res) => {
     if (state.end.result !== result) return;
     if (res.ok) {
       els.endSubmit.className = 'end-submit ok';
