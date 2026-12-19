@@ -9,7 +9,7 @@ const LOCAL_BOARD_KEY = 'zone99.leaderboard.v2';
 const BOARD_CACHE_KEY = 'zone99.leaderboard.cache.v1';
 // Online leaderboard API. The same Worker also serves the preview site; GitHub
 // Pages calls it from another origin (CORS is enabled on the Worker).
-const API_URL = apiUrl('leaderboard');
+
 const MAX_LOCAL = 50;
 const NAME_CALLSIGNS = ['رادین', 'آرش', 'کیان', 'سام', 'نوید', 'پویا', 'شایان', 'مانی', 'سینا', 'اردلان', 'بردیا', 'فرزاد'];
 
@@ -198,7 +198,7 @@ async function requestJson(url, options = {}, ms = 9000, tries = 3) {
 export async function fetchLeaderboard(period = 'daily') {
   const p = ['daily', 'monthly', 'yearly', 'all'].includes(String(period)) ? period : 'daily';
   try {
-    const data = await requestJson(`${API_URL}?limit=50&period=${encodeURIComponent(p)}`, { headers: { Accept: 'application/json' }, cache: 'no-store' }, 9000, 3);
+    const data = await requestJson(`${apiUrl('leaderboard')}?limit=50&period=${encodeURIComponent(p)}`, { headers: { Accept: 'application/json' }, cache: 'no-store' }, 9000, 3);
     if (!data || !Array.isArray(data.entries)) throw new Error('Bad payload');
     const entries = data.entries.map((e, i) => ({
       rank: e.rank || i + 1, name: sanitizeName(e.name || 'مبارز'), score: Math.round(e.score || 0),
@@ -236,7 +236,7 @@ export async function submitScore(payload) {
   };
   try {
     // Retrying is safe: the server treats the same matchId as a duplicate.
-    const data = await requestJson(API_URL, {
+    const data = await requestJson(apiUrl('leaderboard'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify(body),
