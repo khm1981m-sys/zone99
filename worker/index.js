@@ -528,6 +528,11 @@ async function ensureSchema(env) {
         created_at INTEGER NOT NULL
       )`),
       env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_chat_created ON chat_messages(created_at DESC)'),
+      env.DB.prepare(`CREATE TABLE IF NOT EXISTS game_settings (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+      )`),
     ]);
   })().catch((err) => {
     schemaReady = null;
@@ -884,6 +889,56 @@ async function handleGetChat(env, url) {
   return json({ ok: true, messages });
 }
 
+const DEFAULT_ADMIN_PLAYER_IDS = 'Z99-ECJZ52';
+
+function adminPlayerIds(env) {
+  const raw = (env && env.ADMIN_PLAYER_IDS) ? env.ADMIN_PLAYER_IDS : DEFAULT_ADMIN_PLAYER_IDS;
+  return new Set(String(raw).split(/[\s,]+/).map((s) => s.trim().toUpperCase()).filter(Boolean));
+}
+
+function isAdminPlayer(me, env) {
+  return adminPlayerIds(env).has(String(me && me.row && me.row.id || '').toUpperCase());
+}
+
+function sanitizeCoinEvent(body) {
+  const required = clampInt(body && body.required, 1, 100, 10);
+  const reward = clampInt(body && body.reward, 0, 100000, 0);
+  const active = body && body.active === false ? false : true;
+  return { required, reward, active };
+}
+
+async function readCoinEvent(env) {
+  await ensureSchema(env);
+  const row = await env.DB.prepare('SELECT value, updated_at FROM game_settings WHERE key = ?1').bind('coin_event').first();
+  if (!row) return { required: 10, reward: 2000, active: false, updatedAt: 0 };
+  let data = {};
+  try { data = JSON.parse(row.value || '{}'); } catch (err) { data = {}; }
+  return {
+    required: Math.max(1, Math.round(Number(data.required) || 10)),
+    reward: Math.max(0, Math.round(Number(data.reward) || 0)),
+    active: !!data.active,
+    updatedAt: Number(row.updated_at) || 0,
+  };
+}
+
+async function handleGetCoinEvent(env) {
+  const ev = await readCoinEvent(env);
+  return json({ ok: true, event: ev });
+}
+
+async function handleSetCoinEvent(request, env, me) {
+  if (!isAdminPlayer(me, env)) return json({ error: 'forbidden', message: 'Only the event owner can change this' }, 403);
+  const parsed = await readJsonBody(request);
+  if (parsed.error) return parsed.error;
+  const ev = sanitizeCoinEvent(parsed.body || {});
+  const now = Date.now();
+  await ensureSchema(env);
+  await env.DB.prepare(
+    'INSERT INTO game_settings (key, value, updated_at) VALUES (?1, ?2, ?3) ON CONFLICT(key) DO UPDATE SET value = ?2, updated_at = ?3'
+  ).bind('coin_event', JSON.stringify(ev), now).run();
+  return json({ ok: true, event: { ...ev, updatedAt: now } });
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -997,6 +1052,15 @@ export default {
         if (auth.error) return auth.error;
         if (request.method === 'GET') return await handleGetChat(env, url);
         if (request.method === 'POST') return await handleSendChat(request, env, auth);
+        return json({ error: 'method_not_allowed' }, 405, { Allow: 'GET, POST' });
+      }
+      if (url.pathname === '/api/coin-event') {
+        if (request.method === 'GET') return await handleGetCoinEvent(env);
+        if (request.method === 'POST') {
+          const auth = await requirePlayer(request, env);
+          if (auth.error) return auth.error;
+          return await handleSetCoinEvent(request, env, auth);
+        }
         return json({ error: 'method_not_allowed' }, 405, { Allow: 'GET, POST' });
       }
       if (url.pathname.startsWith('/api/')) {

@@ -397,6 +397,7 @@ function renderAccount() {
   if (els.playerIdText) els.playerIdText.textContent = p.playerId || '…';
   if (els.accountCoins) els.accountCoins.textContent = faNum(p.coins || 0);
   if (els.friendsMyId) els.friendsMyId.textContent = p.playerId || '…';
+  if (els.coinEventBtn) els.coinEventBtn.style.display = isAdminPlayer(p && p.playerId) ? '' : 'none';
   if (els.accountPanel) els.accountPanel.classList.toggle('google', isGoogle);
   const hasId = !!p.playerId;
   if (els.copyPlayerIdBtn) els.copyPlayerIdBtn.disabled = !hasId;
@@ -1191,26 +1192,52 @@ function openMap() {
 // Coin event challenge
 // ---------------------------------------------------------------------------
 const COIN_EVENT_KEY = 'zone99.coinEvent.v1';
+const ADMIN_PLAYER_IDS = new Set(['Z99-ECJZ52']);
+let coinEventConfig = { required: 10, reward: 2000, active: false };
 
-function getCoinEvent() {
+function isAdminPlayer(id) {
+  return ADMIN_PLAYER_IDS.has(String(id || '').trim().toUpperCase());
+}
+
+function loadCoinEventCache() {
   try {
     const raw = localStorage.getItem(COIN_EVENT_KEY);
     const d = raw ? JSON.parse(raw) : null;
     if (d && typeof d === 'object') {
-      return {
+      coinEventConfig = {
         required: Math.max(1, Math.round(Number(d.required) || 10)),
         reward: Math.max(0, Math.round(Number(d.reward) || 0)),
         active: !!d.active,
       };
     }
   } catch (e) { /* ignore */ }
-  return { required: 10, reward: 2000, active: false };
+}
+loadCoinEventCache();
+
+function getCoinEvent() {
+  return { required: coinEventConfig.required, reward: coinEventConfig.reward, active: coinEventConfig.active };
 }
 
-function saveCoinEventSettings(required, reward) {
-  const data = { required: Math.max(1, Math.round(Number(required) || 10)), reward: Math.max(0, Math.round(Number(reward) || 0)), active: true };
-  try { localStorage.setItem(COIN_EVENT_KEY, JSON.stringify(data)); } catch (e) { /* ignore */ }
-  return data;
+function setCoinEventConfig(ev) {
+  coinEventConfig = {
+    required: Math.max(1, Math.round(Number(ev && ev.required) || 10)),
+    reward: Math.max(0, Math.round(Number(ev && ev.reward) || 0)),
+    active: !!(ev && ev.active),
+  };
+  try { localStorage.setItem(COIN_EVENT_KEY, JSON.stringify(coinEventConfig)); } catch (e) { /* ignore */ }
+}
+
+async function fetchCoinEventConfig() {
+  try {
+    const res = await apiFetch('coin-event', { headers: { Accept: 'application/json' } }, 5000);
+    if (res.ok && res.data && res.data.event) {
+      setCoinEventConfig(res.data.event);
+      if (state.game) updateCoinEventHud(state.game);
+      return;
+    }
+  } catch (e) { /* ignore */ }
+  loadCoinEventCache();
+  if (state.game) updateCoinEventHud(state.game);
 }
 
 function openCoinEvent() {
@@ -1229,12 +1256,25 @@ function closeCoinEvent() {
   resetInputs();
 }
 
-function saveCoinEvent() {
+async function saveCoinEvent() {
   const req = Math.max(1, Math.round(Number(els.coinEventKillsInput && els.coinEventKillsInput.value) || 10));
   const rew = Math.max(0, Math.round(Number(els.coinEventCoinsInput && els.coinEventCoinsInput.value) || 0));
-  saveCoinEventSettings(req, rew);
-  closeCoinEvent();
-  showToast(`رویداد سکه فعال شد: ${faNum(req)} کشتن = ${faNum(rew)} سکه`);
+  const p = await ensurePlayer();
+  if (!p || !p.authToken) { showToast('برای فعال‌سازی باید وارد حساب شوید'); return; }
+  try {
+    const res = await apiFetch('coin-event', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: `Bearer ${p.authToken}` },
+      body: JSON.stringify({ required: req, reward: rew, active: true }),
+    }, 6000);
+    if (!res.ok || !res.data || !res.data.event) throw new Error((res.data && res.data.error) || 'failed');
+    setCoinEventConfig(res.data.event);
+    closeCoinEvent();
+    showToast(`رویداد سکه فعال شد: ${faNum(req)} کشتن = ${faNum(rew)} سکه`);
+    if (state.game) updateCoinEventHud(state.game);
+  } catch (err) {
+    showToast('فعال‌سازی رویداد ناموفق بود');
+  }
 }
 
 function updateCoinEventHud(g) {
@@ -1265,6 +1305,7 @@ function awardCoinEventIfNeeded(g) {
   state.profile = saveProfile({ coins: (p.coins || 0) + ev.reward });
   renderAccount();
   if (els.accountCoins) els.accountCoins.textContent = faNum(state.profile.coins || 0);
+  syncCoinsToServer().catch(() => {});
   showToast(`رویداد سکه تکمیل شد! +${faNum(ev.reward)} سکه`, 4000);
   updateCoinEventHud(g);
 }
@@ -2228,6 +2269,7 @@ function startGame() {
   const seed = duelCtx && duelCtx.seed ? duelCtx.seed : (((Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0) || 1);
   state.coinEvent.progress = 0;
   state.coinEvent.awarded = false;
+  fetchCoinEventConfig();
   state.game = new Game(state.world, {
     playerName: name, seed, audio: state.audio, onEvent: handleGameEvent, touchMode: state.touch, mode, bonusSupplies,
   });
@@ -2592,9 +2634,10 @@ async function boot() {
 
   renderMenuBoard();
   refreshLeaderboard(true);
-  ensurePlayer().then((p) => { state.profile = p; renderAccount(); pingPlayer(); }).catch(() => {});
+  ensurePlayer().then((p) => { state.profile = p; renderAccount(); pingPlayer(); fetchCoinEventConfig(); }).catch(() => {});
   renderAccount();
-  setInterval(() => { pingPlayer(); }, 30000);
+  fetchCoinEventConfig();
+  setInterval(() => { pingPlayer(); fetchCoinEventConfig(); }, 30000);
 
   els.playBtn.disabled = false;
   state.lastFrame = performance.now();
