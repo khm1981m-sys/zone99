@@ -1,0 +1,40 @@
+name: Apply sync files
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          ref: main
+
+      - name: Fetch and check files
+        run: |
+          set -e
+          curl -fsS -o worker/index.js "https://zone99-y3ya3i-preview.freebuff.site/__sync/worker.js"
+          curl -fsS -o src/leaderboard.js "https://zone99-y3ya3i-preview.freebuff.site/__sync/leaderboard.js"
+          curl -fsS -o src/main.js "https://zone99-y3ya3i-preview.freebuff.site/__sync/main.js"
+          curl -fsS -o src/styles.css "https://zone99-y3ya3i-preview.freebuff.site/__sync/styles.js"
+          curl -fsS -o index.html "https://zone99-y3ya3i-preview.freebuff.site/__sync/index.js"
+          grep -qF "LEFT JOIN players" worker/index.js
+          grep -qF "b-coins" src/styles.css
+          grep -qF "syncCoinsToServer" src/main.js
+          grep -qF "coins: Math.max" src/leaderboard.js
+          grep -qF "سکه</span>" index.html
+
+      - name: Commit and push
+        run: |
+          set -e
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add worker/index.js src/leaderboard.js src/main.js src/styles.css index.html .github/workflows/apply-sync.yml
+          git rm --quiet .github/workflows/apply-sync.yml
+          git commit -m "Show each player's coins in the leaderboard"
+          git push origin main
