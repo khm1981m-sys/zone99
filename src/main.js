@@ -61,7 +61,7 @@ const IDS = [
   'accountPasswordForm', 'accountPasswordInput', 'accountCurrentPasswordInput', 'accountPasswordSaveBtn',
   'accountRecoverForm', 'recoverIdInput', 'recoverPasswordInput', 'recoverBtn',
   'accountPanel', 'accountKind', 'accountName', 'playerIdText', 'copyPlayerIdBtn', 'guestLoginBtn',
-  'friendsBtn', 'accountCoins', 'shopBtn', 'chatBtn', 'viewToggle',
+  'friendsBtn', 'accountCoins', 'shopBtn', 'chatBtn', 'supportBtn', 'viewToggle',
 ];
 const els = {};
 for (const id of IDS) els[id] = document.getElementById(id);
@@ -135,11 +135,11 @@ function cls(id, name, on) {
   }
 }
 
-function showToast(text) {
+function showToast(text, duration = 2800) {
   els.toast.textContent = text;
   els.toast.classList.add('show');
   clearTimeout(state.timers.toast);
-  state.timers.toast = setTimeout(() => els.toast.classList.remove('show'), 2800);
+  state.timers.toast = setTimeout(() => els.toast.classList.remove('show'), duration);
 }
 
 function showBanner(kicker, text, sub, tone = '', duration = 2800) {
@@ -867,6 +867,10 @@ async function closeChat() {
   if (state.chatTimer) { clearInterval(state.chatTimer); state.chatTimer = null; }
   if (els.chatOverlay) els.chatOverlay.classList.add('hidden');
   state.overlay = null;
+}
+
+function openSupport() {
+  showToast('برای این که با پشتیبانی زون۹۹ صحبت کنید باید در روبیکا سرچ کنید @Zone99m', 6000);
 }
 
 async function copyPlayerId() {
@@ -1796,6 +1800,7 @@ function setupMenuUI() {
   if (els.profileBtn) els.profileBtn.addEventListener('click', openProfile);
   if (els.shopBtn) els.shopBtn.addEventListener('click', openShop);
   if (els.chatBtn) els.chatBtn.addEventListener('click', openChat);
+  if (els.supportBtn) els.supportBtn.addEventListener('click', openSupport);
   els.guestLoginBtn.addEventListener('click', handleGuestLoginClick);
   els.copyPlayerIdBtn.addEventListener('click', copyPlayerId);
   els.friendsCopyIdBtn.addEventListener('click', copyPlayerId);
@@ -1982,6 +1987,7 @@ function setupMenuUI() {
       else if (nav === 'friends') openFriends();
       else if (nav === 'profile') openProfile();
       else if (nav === 'chat') openChat();
+      else if (nav === 'support') openSupport();
       else if (nav === 'guide') openGuide();
       else if (nav === 'missions') openMissions();
       else if (nav === 'shop') openShop();
