@@ -252,6 +252,134 @@ class MeshBuilder {
     this.quad(c001[0], c001[1], c001[2], c011[0], c011[1], c011[2], c111[0], c111[1], c111[2], c101[0], c101[1], c101[2], nAz[0], nAz[1], nAz[2], col);
   }
 
+  // Tapered round segment between two world points (arms, legs, barrels).
+  // r0 = radius at point a, r1 = radius at point b. Optional end caps.
+  segment(a, b, r0, r1, segs, colA, colB, capCol = null) {
+    this.ensure((segs * 6 + (capCol ? segs * 6 : 0)) * VERT_FLOATS);
+    const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
+    const L = Math.hypot(dx, dy, dz) || 1;
+    const Dx = dx / L, Dy = dy / L, Dz = dz / L;
+    let ux, uy, uz;
+    if (Math.abs(Dy) < 0.9) { ux = -Dz; uy = 0; uz = Dx; }
+    else { ux = 0; uy = Dz; uz = -Dy; }
+    const ul = Math.hypot(ux, uy, uz) || 1;
+    ux /= ul; uy /= ul; uz /= ul;
+    const vx = Dy * uz - Dz * uy, vy = Dz * ux - Dx * uz, vz = Dx * uy - Dy * ux;
+    const ring = (c, r, ang) => {
+      const ca = Math.cos(ang) * r, sa = Math.sin(ang) * r;
+      return [c[0] + ux * ca + vx * sa, c[1] + uy * ca + vy * sa, c[2] + uz * ca + vz * sa];
+    };
+    for (let i = 0; i < segs; i++) {
+      const a0 = (i / segs) * TAU, a1 = ((i + 1) / segs) * TAU;
+      const p00 = ring(a, r0, a0), p01 = ring(a, r0, a1);
+      const p10 = ring(b, r1, a0), p11 = ring(b, r1, a1);
+      const am = (a0 + a1) / 2;
+      const ca = Math.cos(am), sa = Math.sin(am);
+      const out = [ux * ca + vx * sa, uy * ca + vy * sa, uz * ca + vz * sa];
+      const emit = (A, B, C, cA, cB, cC) => {
+        const e1x = B[0] - A[0], e1y = B[1] - A[1], e1z = B[2] - A[2];
+        const e2x = C[0] - A[0], e2y = C[1] - A[1], e2z = C[2] - A[2];
+        const nx = e1y * e2z - e1z * e2y, ny = e1z * e2x - e1x * e2z, nz = e1x * e2y - e1y * e2x;
+        if (nx * out[0] + ny * out[1] + nz * out[2] < 0) this.tri(A, C, B, cA, cC, cB);
+        else this.tri(A, B, C, cA, cB, cC);
+      };
+      emit(p00, p01, p10, colA, colA, colB);
+      emit(p01, p11, p10, colA, colB, colB);
+    }
+    if (capCol) {
+      for (let i = 0; i < segs; i++) {
+        const a0 = (i / segs) * TAU, a1 = ((i + 1) / segs) * TAU;
+        this.tri(a, ring(a, r0, a0), ring(a, r0, a1), capCol);
+        this.tri(b, ring(b, r1, a1), ring(b, r1, a0), capCol);
+      }
+    }
+  }
+
+  // Vertical tapered cylinder in the yawed/pitched local frame with elliptical
+  // depth (zScale). Good for torso, belt, neck and helmet rims.
+  orientedCyl(base, ex, ez, c, s, cx, cy, cz, pitch, half, rBot, rTop, zScale, segs, colBot, colTop = colBot, capCol = null) {
+    this.ensure((segs * 6 + (capCol ? segs * 6 : 0)) * VERT_FLOATS);
+    const rx0 = -s, rz0 = c, fx = c, fz = s;
+    const cp = Math.cos(pitch), sp = Math.sin(pitch);
+    const Cx = ex + rx0 * cx + fx * cz, Cy = base + cy, Cz = ez + rz0 * cx + fz * cz;
+    const AX = [rx0, 0, rz0];
+    const AY = [fx * -sp, cp, fz * -sp];
+    const AZ = [fx * sp, cp, fz * sp];
+    const P = (a, r, y) => {
+      const ca = Math.cos(a) * r, sa = Math.sin(a) * r * zScale;
+      return [
+        Cx + AX[0] * ca + AY[0] * y + AZ[0] * sa,
+        Cy + AX[1] * ca + AY[1] * y + AZ[1] * sa,
+        Cz + AX[2] * ca + AY[2] * y + AZ[2] * sa,
+      ];
+    };
+    for (let i = 0; i < segs; i++) {
+      const a0 = (i / segs) * TAU, a1 = ((i + 1) / segs) * TAU;
+      const p00 = P(a0, rBot, -half), p01 = P(a1, rBot, -half);
+      const p10 = P(a0, rTop, half), p11 = P(a1, rTop, half);
+      const am = (a0 + a1) / 2;
+      const ca = Math.cos(am), sa = Math.sin(am) * zScale;
+      const out = [AX[0] * ca + AZ[0] * sa, AX[1] * ca + AZ[1] * sa, AX[2] * ca + AZ[2] * sa];
+      const emit = (A, B, C, cA, cB, cC) => {
+        const e1x = B[0] - A[0], e1y = B[1] - A[1], e1z = B[2] - A[2];
+        const e2x = C[0] - A[0], e2y = C[1] - A[1], e2z = C[2] - A[2];
+        const nx = e1y * e2z - e1z * e2y, ny = e1z * e2x - e1x * e2z, nz = e1x * e2y - e1y * e2x;
+        if (nx * out[0] + ny * out[1] + nz * out[2] < 0) this.tri(A, C, B, cA, cC, cB);
+        else this.tri(A, B, C, cA, cB, cC);
+      };
+      emit(p00, p01, p10, colBot, colBot, colTop);
+      emit(p01, p11, p10, colBot, colTop, colTop);
+    }
+    if (capCol) {
+      const top = [Cx + AY[0] * half, Cy + AY[1] * half, Cz + AY[2] * half];
+      const bot = [Cx - AY[0] * half, Cy - AY[1] * half, Cz - AY[2] * half];
+      for (let i = 0; i < segs; i++) {
+        const a0 = (i / segs) * TAU, a1 = ((i + 1) / segs) * TAU;
+        this.tri(top, P(a0, rTop, half), P(a1, rTop, half), capCol);
+        this.tri(bot, P(a1, rBot, -half), P(a0, rBot, -half), capCol);
+      }
+    }
+  }
+
+  // Smooth-faceted sphere (or dome when dome=true) in the yawed, pitched local
+  // frame of orientedBox. Used for heads, shoulders, pads and helmet shells.
+  orientedSphere(base, ex, ez, c, s, cx, cy, cz, pitch, rx, ry, rz, segs, rings, colTop, colBottom, jitter = 0.05, seed = 1, dome = false) {
+    this.ensure((segs * rings * 2 + segs * 2) * 3 * VERT_FLOATS);
+    const rx0 = -s, rz0 = c, fx = c, fz = s;
+    const cp = Math.cos(pitch), sp = Math.sin(pitch);
+    const Cx = ex + rx0 * cx + fx * cz, Cy = base + cy, Cz = ez + rz0 * cx + fz * cz;
+    const AX = [rx0, 0, rz0];
+    const AY = [fx * -sp, cp, fz * -sp];
+    const AZ = [fx * sp, cp, fz * sp];
+    const span = dome ? Math.PI / 2 : Math.PI;
+    const ringCol = [];
+    for (let r = 0; r <= rings; r++) ringCol.push(mixCol(colTop, colBottom, Math.pow(r / rings, 0.85)));
+    const pt = (r, a) => {
+      const phi = (r / rings) * span;
+      const sy = Math.cos(phi), sr = Math.sin(phi);
+      const lx = Math.cos(a) * sr * rx, ly = sy * ry, lz = Math.sin(a) * sr * rz;
+      return [
+        Cx + AX[0] * lx + AY[0] * ly + AZ[0] * lz,
+        Cy + AX[1] * lx + AY[1] * ly + AZ[1] * lz,
+        Cz + AX[2] * lx + AY[2] * ly + AZ[2] * lz,
+      ];
+    };
+    for (let r = 0; r < rings; r++) {
+      for (let i = 0; i < segs; i++) {
+        const a0 = (i / segs) * TAU, a1 = ((i + 1) / segs) * TAU;
+        const j = 1 + (hash1(seed * 7.7 + r * 13.1 + i * 3.3) - 0.5) * 2 * jitter;
+        const c0 = shade(ringCol[r], j), c1 = shade(ringCol[r + 1], j);
+        const p00 = pt(r, a0), p01 = pt(r, a1), p10 = pt(r + 1, a0), p11 = pt(r + 1, a1);
+        if (r === 0) {
+          this.tri(p00, p11, p10, c0, c1, c1);
+        } else {
+          this.tri(p00, p01, p10, c0, c0, c1);
+          this.tri(p01, p11, p10, c0, c1, c1);
+        }
+      }
+    }
+  }
+
   // Flat ring on the ground (Y = y).
   ring(cx, cz, r0, r1, y, segs, col) {
     this.ensure(segs * 6 * VERT_FLOATS);
@@ -606,92 +734,157 @@ function drawOperator(b, e, time, base, ghost) {
   const moving = !!e.moving;
   const amp = moving ? (spd > 275 ? 0.8 : 0.62) : 0.05;
   const sw = Math.sin(ph) * amp;
-  const bob = moving ? Math.abs(Math.cos(ph)) * 1.4 : 0;
+  const bob = moving ? Math.abs(Math.cos(ph)) * 1.3 : 0;
   const clothHex = ghost ? '#2a7c8c' : (e.color || '#b9ab90');
   const accentHex = ghost ? '#5fe6ff' : (e.accent || '#f2eee1');
   const alpha = ghost ? 0.84 : 1;
-  const cloth = tint(clothHex, 1, alpha);
-  const clothDark = tint(clothHex, 0.62, alpha);
-  const clothMid = tint(clothHex, 0.84, alpha);
+  const cloth = tint(clothHex, 1.0, alpha);
+  const clothLight = tint(clothHex, 1.16, alpha);
+  const clothDark = tint(clothHex, 0.6, alpha);
+  const clothMid = tint(clothHex, 0.82, alpha);
   const vest = tint('#1c2925', 1, alpha);
-  const vestHi = tint('#2c3d37', 1, alpha);
+  const vestHi = tint('#32473f', 1, alpha);
+  const vestDark = tint('#121b18', 1, alpha);
   const accent = tint(accentHex, 1, alpha);
+  const accentHi = tint(accentHex, 1.12, alpha);
   const dark = tint('#1d2522', 1, alpha);
-  const darkHi = tint('#2c3833', 1, alpha);
-  const gun = tint('#1a2120', 1, alpha);
-  const gunTop = tint('#4f5d58', 1, alpha);
+  const darkHi = tint('#33413c', 1, alpha);
+  const bootDark = tint('#111716', 1, alpha);
+  const gun = tint('#1b2322', 1, alpha);
+  const gunMid = tint('#35423f', 1, alpha);
+  const gunTop = tint('#5d6c66', 1, alpha);
   const skin = tint('#e3c093', 1, alpha);
+  const skinHi = tint('#f3d4aa', 1, alpha);
+  const skinLow = tint('#b58a61', 1, alpha);
+  const lens = tint('#bfeaff', 1.1, alpha);
   const ex = e.x, ez = e.y;
+  const rx = -s, rz = c, fx = c, fz = s; // local right / forward on the ground
+  const ty = bob;
 
+  // local helpers: boxes, round tubes between local points, and faceted balls
   const part = (cx, cy, cz, pitch, hx, hy, hz, col, topCol = col) =>
     b.orientedBox(base, ex, ez, c, s, cx, cy, cz, pitch, hx, hy, hz, col, topCol);
+  const P = (lx, y, lz) => [ex + rx * lx + fx * lz, base + y, ez + rz * lx + fz * lz];
+  const tube = (A, B, rA, rB, segs, colA, colB = colA, cap = null) => {
+    const pa = P(A[0], A[1], A[2]), pb = P(B[0], B[1], B[2]);
+    b.segment(pa, pb, rA, rB, segs, colA, colB, cap);
+  };
+  const ball = (cx, cy, cz, sx, sy, sz, segs, rings, colTop, colBot, seed = 1, dome = false) =>
+    b.orientedSphere(base, ex, ez, c, s, cx, cy, cz, 0, sx, sy, sz, segs, rings, colTop, colBot, 0.035, seed, dome);
+  const cyl = (cx, cy, cz, pitch, half, rBot, rTop, zScale, segs, colBot, colTop = colBot, cap = null) =>
+    b.orientedCyl(base, ex, ez, c, s, cx, cy, cz, pitch, half, rBot, rTop, zScale, segs, colBot, colTop, cap);
 
-  // ---- legs: swing from the hip with a knee-ish boot -------------------------
+  // ---- legs: hip → knee → ankle with round limbs, knee pads and boots ---------
   for (const side of [-1, 1]) {
     const p = sw * side;
     const cp = Math.cos(p), sp = Math.sin(p);
-    const hipX = side * 6.1;
-    // leg box (centre 10.5 below hip along the pitched axis)
-    part(hipX, 24.5 - 10.5 * cp + bob, 10.5 * sp, p, 4.2, 10.5, 5.4, dark, darkHi);
-    // boot at the end of the leg
-    part(hipX, 24.5 - 21.6 * cp + 1.8 * sp + bob, 21.6 * sp + 1.8 * cp, p, 4.6, 2.7, 7.4, tint('#121817', 1, alpha), darkHi);
+    const hipX = side * 6.2;
+    const leg = (d) => [hipX, 26.6 + bob - d * cp, d * sp];
+    const hip = leg(0), knee = leg(11.6), ankle = leg(21.4);
+    tube(hip, knee, 5.9, 4.6, 8, clothDark, clothMid, clothDark);
+    // thigh cargo pocket
+    part(hipX + side * 4.6, 23.2 + bob, 2.6, 0, 1.7, 3.6, 3.0, clothDark, clothMid);
+    // knee pad
+    ball(knee[0], knee[1], knee[2] + 0.6, 4.6, 4.3, 4.9, 8, 4, vestHi, vestDark, 2 + side);
+    // shin
+    tube(knee, ankle, 4.5, 3.4, 8, clothDark, clothMid, clothDark);
+    // boot: ankle cuff, foot, sole and toe cap
+    tube(leg(20.4), leg(23.0), 4.2, 3.9, 8, bootDark, darkHi, bootDark);
+    const foot = leg(23.2);
+    part(foot[0], foot[1] + 0.2, foot[2] + 2.4, p, 4.2, 2.9, 7.2, bootDark, darkHi);
+    part(foot[0], foot[1] - 1.8, foot[2] + 3.6, p, 4.5, 1.1, 7.8, tint('#0a0e0d', 1, alpha), bootDark);
+    part(foot[0], foot[1] + 0.9, foot[2] + 8.6, p, 3.9, 2.0, 1.7, darkHi, darkHi);
   }
 
-  // ---- torso, vest with pouches, backpack ------------------------------------
-  const ty = bob;
-  part(0, 34.5 + ty, 0, 0, 11.6, 11.5, 7.6, cloth, clothMid);
-  part(0, 43.4 + ty, 0, 0, 13.2, 3.4, 8.4, clothMid, tint(clothHex, 0.96, alpha));
-  // plate carrier
-  part(0, 35.2 + ty, 0, 0, 12.4, 8.6, 8.3, vest, vestHi);
-  for (const px of [-7.4, 0, 7.4]) {
-    part(px, 31.4 + ty, 8.7, 0, 3.1, 3.4, 1.6, darkHi, darkHi);
+  // ---- hips, belt and torso --------------------------------------------------
+  ball(0, 30.0 + ty, 0, 10.2, 3.8, 7.2, 12, 4, clothMid, clothDark, 3);
+  cyl(0, 33.3 + ty, 0, 0, 1.4, 10.7, 10.7, 0.72, 12, dark, darkHi, dark);
+  part(0, 33.3 + ty, 8.0, 0, 2.7, 1.8, 0.9, accent, accentHi); // buckle
+  part(-7.5, 33.3 + ty, 5.6, 0, 1.5, 2.1, 1.3, darkHi, darkHi);
+  part(7.5, 33.3 + ty, 5.6, 0, 1.5, 2.1, 1.3, darkHi, darkHi);
+  // torso: waist → chest with a soft taper
+  cyl(0, 39.0 + ty, 0, 0, 5.4, 10.4, 13.2, 0.64, 12, clothMid, cloth, clothMid);
+  ball(0, 46.2 + ty, 0, 12.9, 4.2, 8.6, 12, 4, cloth, clothMid, 4);
+  // plate carrier / vest wrap
+  cyl(0, 40.8 + ty, 0.4, 0, 4.4, 11.5, 13.5, 0.66, 12, vest, vestHi, vest);
+  // chest mag pouches + flaps
+  for (const px of [-6.8, 0, 6.8]) {
+    part(px, 35.8 + ty, 9.9, 0, 2.8, 3.7, 1.7, vestDark, darkHi);
+    part(px, 38.9 + ty, 10.0, 0, 3.0, 0.8, 1.5, darkHi, darkHi);
   }
-  part(0, 41.2 + ty, 8.5, 0, 9.6, 1.8, 1.2, accent, accent);
-  // backpack + roll
-  part(0, 36.2 + ty, -11.6, 0, 8.4, 9.2, 4.3, clothDark, clothMid);
-  part(0, 45.8 + ty, -11.4, 0, 8.2, 2.2, 4.0, clothMid, clothMid);
-  part(-7.8, 36.2 + ty, -11.8, 0, 1.2, 8.4, 4.4, dark);
-  part(7.8, 36.2 + ty, -11.8, 0, 1.2, 8.4, 4.4, dark);
+  // chest patch, shoulder straps and radio
+  part(0, 43.6 + ty, 9.3, 0, 6.6, 1.7, 1.1, accent, accentHi);
+  part(-7.6, 49.2 + ty, 0.4, 0, 2.3, 3.6, 8.4, vest, vestHi);
+  part(7.6, 49.2 + ty, 0.4, 0, 2.3, 3.6, 8.4, vest, vestHi);
+  part(-9.9, 43.2 + ty, 6.0, 0, 1.3, 3.6, 2.4, vestDark, darkHi);
+  part(-10.8, 47.6 + ty, 5.6, 0, 0.6, 4.2, 0.6, dark, darkHi);
+  // backpack, bedroll and side pockets
+  part(0, 39.4 + ty, -11.8, 0, 8.5, 9.6, 4.5, clothDark, clothMid);
+  ball(0, 49.4 + ty, -11.5, 8.4, 2.7, 4.1, 10, 4, clothLight, clothMid, 6);
+  part(-8.8, 39.4 + ty, -12.0, 0, 1.1, 9.4, 4.8, dark, darkHi);
+  part(8.8, 39.4 + ty, -12.0, 0, 1.1, 9.4, 4.8, dark, darkHi);
+  part(0, 42.4 + ty, -12.2, 0, 8.9, 1.2, 4.9, dark, darkHi);
+  ball(-8.3, 34.4 + ty, -11.2, 3.3, 3.8, 3.2, 7, 3, clothMid, clothDark, 7);
+  ball(8.3, 34.4 + ty, -11.2, 3.3, 3.8, 3.2, 7, 3, clothMid, clothDark, 8);
 
-  // ---- head, face cover, helmet ----------------------------------------------
-  part(0, 51.2 + ty, 0.4, 0, 6.0, 5.6, 6.0, skin, tint('#f0d0a6', 1, alpha));
-  part(0, 56.0 + ty, 0.2, 0, 6.4, 2.4, 6.4, dark, darkHi);
-  part(0, 52.4 + ty, 5.9, 0, 4.4, 1.35, 1.0, tint('#101617', 1, alpha));
-  // neck
-  part(0, 46.6 + ty, 0.4, 0, 4.0, 2.6, 4.0, dark);
-  const helmMain = (e.isPlayer && !ghost) ? tint('#d8ff3e', 1, alpha) : ((e.id || 0) % 3 === 0 ? tint(accentHex, 0.9, alpha) : clothDark);
-  const helmTop = shade(helmMain, 1.14, alpha), helmDark = shade(helmMain, 0.72, alpha);
-  part(0, 58.2 + ty, 0.4, 0, 7.5, 2.8, 7.5, helmMain, helmTop);
-  part(0, 60.6 + ty, 0.4, 0, 5.2, 1.5, 5.2, helmTop, helmTop);
-  part(0, 57.2 + ty, 7.0, 0, 6.2, 0.9, 2.4, helmDark, helmTop);
-  part(-7.5, 57.8 + ty, 0.4, 0, 1.0, 2.0, 3.2, helmDark);
-  part(7.5, 57.8 + ty, 0.4, 0, 1.0, 2.0, 3.2, helmDark);
+  // ---- neck, head, face cover, goggles and helmet ----------------------------
+  cyl(0, 53.0 + ty, 0.5, 0, 2.6, 4.0, 3.8, 1.0, 9, skinLow, skin, null);
+  ball(0, 58.4 + ty, 0.9, 5.3, 5.8, 5.5, 10, 6, skinHi, skinLow, 9);
+  // balaclava over the lower face and jaw
+  ball(0, 56.0 + ty, 2.6, 5.0, 3.2, 4.5, 10, 4, dark, darkHi, 10);
+  part(0, 56.1 + ty, 6.4, 0, 4.1, 1.2, 0.9, dark, darkHi);
+  // ear and headset cup
+  ball(-5.3, 58.0 + ty, 0.7, 1.3, 1.8, 1.8, 6, 3, skinLow, skinLow, 11);
+  ball(5.1, 58.0 + ty, 0.7, 1.5, 2.0, 2.0, 7, 3, darkHi, dark, 12);
+  // goggles: frame, dark lens and a bright reflection strip
+  part(0, 59.9 + ty, 5.5, 0, 4.7, 1.9, 1.2, dark, darkHi);
+  part(0, 59.9 + ty, 6.35, 0, 4.0, 1.3, 0.7, tint('#0b1416', 1, alpha), tint('#16272a', 1, alpha));
+  part(0, 60.55 + ty, 6.9, 0, 3.2, 0.32, 0.35, lens, lens);
+  part(-4.9, 59.9 + ty, 2.2, 0, 0.7, 0.9, 3.2, accent, accent);
+  part(4.9, 59.9 + ty, 2.2, 0, 0.7, 0.9, 3.2, accent, accent);
+  // helmet shell (dome), rim, brim, rails, crest, rear guard and lamp mount
+  const helmMain = (e.isPlayer && !ghost) ? tint('#d8ff3e', 1, alpha) : ((e.id || 0) % 3 === 0 ? tint(accentHex, 0.92, alpha) : clothDark);
+  const helmTop = shade(helmMain, 1.2, alpha), helmDark = shade(helmMain, 0.68, alpha), helmMid = shade(helmMain, 0.88, alpha);
+  ball(0, 60.9 + ty, 0.7, 7.3, 6.7, 7.8, 12, 4, helmTop, helmMain, 13, true);
+  cyl(0, 61.9 + ty, 0.7, 0, 0.8, 7.85, 7.75, 1.05, 12, helmDark, helmMid, null);
+  part(0, 61.0 + ty, 7.4, 0, 6.2, 0.8, 2.8, helmDark, helmTop);
+  part(-7.8, 62.6 + ty, 0.8, 0, 0.9, 1.7, 4.0, helmDark, helmMid);
+  part(7.8, 62.6 + ty, 0.8, 0, 0.9, 1.7, 4.0, helmDark, helmMid);
+  part(0, 67.1 + ty, 0.7, 0, 1.3, 0.8, 6.4, helmMid, helmTop);
+  part(0, 59.9 + ty, -7.1, 0, 5.6, 1.2, 2.6, helmDark, helmMid);
+  part(0, 62.6 + ty, 7.5, 0, 1.7, 1.6, 1.3, darkHi, darkHi);
+  part(0, 62.6 + ty, 8.5, 0, 1.1, 1.1, 0.6, lens, lens);
 
-  // ---- arms reaching forward to the gun --------------------------------------
+  // ---- shoulders and arms reaching to the grip --------------------------------
   for (const side of [-1, 1]) {
-    const sx = side * 12.6;
-    const ap = 1.05;
-    const ca = Math.cos(ap), sa = Math.sin(ap);
-    // upper arm (from the shoulder, 8.4 long)
-    part(sx, 42.6 + ty - 8.4 * ca, 8.4 * sa, ap, 3.0, 8.8, 3.4, clothMid, cloth);
-    // forearm reaching further forward
-    const fp = 1.3, cf = Math.cos(fp), sf = Math.sin(fp);
-    part(side * 11.6, 42.6 + ty - 15.2 * cf + 2.0 * sf, 15.2 * sf + 2.0 * cf, fp, 2.9, 7.2, 3.0, cloth, clothMid);
-    // glove
-    part(side * 8.6, 35.4 + ty, 20.6, 0, 3.0, 3.0, 3.4, dark, darkHi);
+    const sh = [side * 12.9, 49.0 + ty, 0.4];
+    ball(sh[0], sh[1], sh[2], 6.1, 5.4, 6.3, 9, 5, clothMid, cloth, 20 + side);
+    part(sh[0] + side * 0.6, sh[1] + 3.0, sh[2], 0, 3.2, 1.4, 5.2, vest, vestHi); // shoulder pad strap
+    const elbow = [side * 13.7, 40.9 + ty, 8.6];
+    tube([side * 13.0, 48.0 + ty, 1.2], elbow, 4.6, 3.9, 8, cloth, clothMid, clothMid);
+    ball(elbow[0], elbow[1], elbow[2], 4.1, 3.9, 4.2, 8, 4, darkHi, dark, 22 + side);
+    const wrist = [side * 8.7, 35.4 + ty, 16.8];
+    tube(elbow, wrist, 3.8, 3.2, 8, clothDark, clothMid, clothDark);
+    // cuff stripe + glove with knuckle guard
+    const cuff = [side * 10.6, 37.4 + ty, 13.5];
+    ball(cuff[0], cuff[1], cuff[2], 3.6, 3.6, 3.8, 8, 3, accent, accentHi, 24 + side);
+    ball(wrist[0], wrist[1] - 0.6, wrist[2] + 0.9, 3.4, 3.2, 3.7, 8, 4, darkHi, dark, 26 + side);
+    part(wrist[0], wrist[1] + 0.8, wrist[2] + 2.9, 0, 2.7, 1.2, 1.5, vestDark, darkHi);
   }
 
   // ---- gun -------------------------------------------------------------------
   const active = e.weapons ? e.weapons[e.active] : e.weapon;
   const defId = active && active.defId ? active.defId : 'pistol';
   const len = Math.max(22, Math.min(64, gunLength(defId) * 0.78));
-  const gy = 34.6 + ty;
+  const gy = 34.4 + ty;
   part(3.2, gy, 13.5 + len / 2, 0, 2.3, 3.5, len / 2, gun, gunTop);
   part(3.2, gy - 0.3, 11.2, 0, 1.9, 2.8, 3.6, shade(gun, 0.85, alpha), gun);
   part(3.2, gy + 1.5, 13.5 + len + 3.2, 0, 1.1, 1.1, 4.6, gunTop, gunTop);
   part(3.2, gy - 5.2, 15.6, 0, 1.6, 4.4, 2.3, gunTop, gun);
-  part(3.2, gy + 4.4, 13.5 + len * 0.42, 0, 1.2, 1.4, 2.4, dark);
+  part(3.2, gy - 4.4, 15.2, 0.38, 1.5, 4.0, 2.1, gunMid, gunMid);
+  part(3.2, gy + 4.4, 13.5 + len * 0.42, 0, 1.2, 1.4, 2.4, dark, darkHi);
   part(3.2, gy + 2.2, 13.5 + len * 0.9, 0, 1.8, 1.0, 2.6, accent, accent);
+  part(3.2, gy - 1.4, 13.5 + len * 0.62, 0, 1.9, 1.2, 2.8, darkHi, gunTop);
   // muzzle flash: hot core + soft flare
   if (!ghost && e.muzzle > 0) {
     const mz = 13.5 + len + 9;
@@ -710,7 +903,7 @@ function drawOperator(b, e, time, base, ghost) {
     // forward chevron on the ground
     b.ebox(ex, ez, c, s, base, 0, 0.5, 34, 9, 1.1, 7, accent);
     // floating tag above the helmet
-    b.ebox(ex, ez, c, s, base, 0, 72 + Math.sin(time * 3 + (e.id || 0)) * 2, 0, 4.4, 1.4, 4.4, tint('#d8ff3e', 1.6, 0.9));
+    b.ebox(ex, ez, c, s, base, 0, 73 + Math.sin(time * 3 + (e.id || 0)) * 2, 0, 4.4, 1.4, 4.4, tint('#d8ff3e', 1.6, 0.9));
   }
 }
 

@@ -269,7 +269,7 @@ export class Game {
         goalRefresh: 0, repathTimer: 0, lootGoal: null, ignoreLoot: null,
         strafeDir: rng.chance(0.5) ? 1 : -1, strafeTimer: rng() * 0.8,
         dodgeTimer: 0, dodgeDir: 0, stuckTimer: 0, progressX: pos.x, progressY: pos.y, progressTimer: 0,
-        skill, vision: rng.range(500, 740) + skill * 70, aimSigma: lerp(0.086, 0.038, skill),
+        skill, vision: rng.range(470, 700) + skill * 70, aimSigma: lerp(0.098, 0.045, skill),
         turnRate: lerp(5.8, 9.0, skill), color: BOT_COLORS[i % BOT_COLORS.length],
         accent: '#f0ede2', kills: 0, hitFlash: 0, footstep: 0, moving: false,
         aimNoise: 0, aimNoiseTimer: 0, lastPingTime: -9, spawnPoi: asg.poiId || null,
