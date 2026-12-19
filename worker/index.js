@@ -8,7 +8,7 @@ const SCORE_RULES = {
   survivalPerSecond: 1.2,
   survivalCap: 1200,
 };
-const TOTAL_PLAYERS = 36;
+const TOTAL_PLAYERS = 22;
 const MAX_NAME = 20;
 const RATE_LIMIT_PER_MINUTE = 24;
 const RATE_WINDOW_MS = 60_000;
@@ -57,11 +57,14 @@ function clampInt(value, lo, hi, fallback = lo) {
 }
 
 function computeScore({ kills, placement, damage, survived }) {
-  const place = Math.max(1, Math.round(placement));
+  const place = Math.max(1, Math.min(TOTAL_PLAYERS, Math.round(Number.isFinite(Number(placement)) ? Number(placement) : TOTAL_PLAYERS)));
+  const k = Math.max(0, Math.min(TOTAL_PLAYERS - 1, Number.isFinite(Number(kills)) ? Number(kills) : 0));
+  const dmg = Math.max(0, Number.isFinite(Number(damage)) ? Number(damage) : 0);
+  const surv = Math.max(0, Number.isFinite(Number(survived)) ? Number(survived) : 0);
   const placementScore = Math.round(SCORE_RULES.firstPlace / Math.pow(place, 0.75));
-  const killScore = Math.round(Math.max(0, kills) * SCORE_RULES.kill);
-  const damageScore = Math.round(Math.max(0, damage) * SCORE_RULES.damage);
-  const survivalScore = Math.round(Math.min(Math.max(0, survived), SCORE_RULES.survivalCap) * SCORE_RULES.survivalPerSecond);
+  const killScore = Math.round(k * SCORE_RULES.kill);
+  const damageScore = Math.round(dmg * SCORE_RULES.damage);
+  const survivalScore = Math.round(Math.min(surv, SCORE_RULES.survivalCap) * SCORE_RULES.survivalPerSecond);
   return Math.max(0, placementScore + killScore + damageScore + survivalScore);
 }
 

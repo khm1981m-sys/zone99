@@ -17,7 +17,7 @@ import { apiFetch } from './api.js';
 import { faNum, formatTime, formatClockShort, faPercent, clamp } from './utils.js';
 import { weaponIconSVG } from './art.js';
 import {
-  getProfile, saveProfile, sanitizeName, fetchLeaderboard, submitScore, recordMatchResult,
+  getProfile, saveProfile, sanitizeName, fetchLeaderboard, submitScore, recordMatchResult, levelFromXp, xpForLevel,
 } from './leaderboard.js';
 import {
   ensurePlayer, loginAsGuest, syncPlayerName,
@@ -60,7 +60,7 @@ const IDS = [
   'friendAddForm', 'friendIdInput', 'friendAddBtn', 'friendsList', 'friendsStatus', 'duelsList', 'duelsStatus', 'duelBar',
   'accountPasswordForm', 'accountPasswordInput', 'accountCurrentPasswordInput', 'accountPasswordSaveBtn',
   'accountRecoverForm', 'recoverIdInput', 'recoverPasswordInput', 'recoverBtn',
-  'accountPanel', 'accountKind', 'accountName', 'playerIdText', 'copyPlayerIdBtn', 'guestLoginBtn',
+  'accountPanel', 'accountKind', 'accountName', 'accountLevel', 'accountXpBar', 'accountXpText', 'playerIdText', 'copyPlayerIdBtn', 'guestLoginBtn',
   'friendsBtn', 'accountCoins', 'shopBtn', 'chatBtn', 'supportBtn', 'coinEventBtn', 'coinEventStatus', 'viewToggle',
   'coinEventOverlay', 'coinEventCloseBtn', 'coinEventKillsInput', 'coinEventCoinsInput', 'coinEventSaveBtn', 'coinEventHud',
 ];
@@ -396,6 +396,14 @@ function renderAccount() {
   if (els.accountName) els.accountName.textContent = p.name || 'مبارز';
   if (els.playerIdText) els.playerIdText.textContent = p.playerId || '…';
   if (els.accountCoins) els.accountCoins.textContent = faNum(p.coins || 0);
+  const lvl = p.level || levelFromXp(p.xp || 0);
+  if (els.accountLevel) els.accountLevel.textContent = `لول ${faNum(lvl)}`;
+  const curXp = p.xp || 0;
+  const nextXp = xpForLevel(lvl + 1);
+  const prevXp = xpForLevel(lvl);
+  const pct = lvl >= 100 ? 100 : Math.max(0, Math.min(100, ((curXp - prevXp) / Math.max(1, nextXp - prevXp)) * 100));
+  if (els.accountXpBar) els.accountXpBar.style.width = `${pct}%`;
+  if (els.accountXpText) els.accountXpText.textContent = lvl >= 100 ? 'Max' : `${faNum(curXp - prevXp)} / ${faNum(nextXp - prevXp)} XP`;
   if (els.friendsMyId) els.friendsMyId.textContent = p.playerId || '…';
   if (els.coinEventBtn) els.coinEventBtn.style.display = '';
   updateCoinEventStatus();
@@ -2437,7 +2445,10 @@ function showEndScreen(result) {
 
   state.audio.stopAmbient();
   state.audio.play(win ? 'victory' : 'defeat', { volume: 0.8 });
+  const prevLevel = (state.profile || getProfile()).level || 1;
   state.profile = recordMatchResult(result);
+  const newLevel = state.profile.level || 1;
+  if (newLevel > prevLevel) setTimeout(() => showToast(`لول ${faNum(newLevel)} شدی!`), 2000);
   const earnedCoins = Math.max(10, Math.floor((result.score || 0) / 40) + (result.kills || 0) * 8 + (result.result === 'win' ? 150 : 0));
   state.profile = saveProfile({ coins: (state.profile.coins || 0) + earnedCoins });
   setTimeout(() => showToast(`+${faNum(earnedCoins)} سکه دریافت کردی`), 1200);

@@ -6,7 +6,7 @@
 export const WORLD_SIZE = 3600;
 export const LAND_MARGIN = 96;
 export const NAV_CELL = 30;
-export const TOTAL_PLAYERS = 36;
+export const TOTAL_PLAYERS = 22;
 export const MAX_BOTS = TOTAL_PLAYERS - 1;
 export const PLAYER_RADIUS = 17;
 export const BOT_RADIUS = 16;

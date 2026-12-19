@@ -1257,3 +1257,12 @@ img:hover { transform: scale(1.01); transition: transform 0.2s ease; }
 .hud-panel { box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06); }
 .crosshair { filter: drop-shadow(0 0 6px rgba(216, 255, 62, 0.35)); }
 .crosshair.ads { filter: drop-shadow(0 0 10px rgba(216, 255, 62, 0.6)); }
+
+/* ==========================================================================
+   Level / XP
+   ========================================================================== */
+.account-level { display: flex; flex-direction: column; gap: 4px; padding: 6px 8px; border-radius: 12px; background: rgba(255,255,255,0.035); border: 1px solid var(--line); }
+.account-level strong { font-size: 12px; }
+.xp-bar { height: 6px; border-radius: 99px; background: rgba(255,255,255,0.08); overflow: hidden; }
+.xp-bar-fill { height: 100%; width: 0%; background: linear-gradient(90deg, var(--lime), var(--amber)); transition: width 0.4s ease; }
+.xp-text { font-size: 9.5px; color: var(--muted); }

@@ -41,11 +41,28 @@ export function sanitizeName(raw, fallback = 'مبارز') {
   return s;
 }
 
+export function xpForLevel(level) {
+  // Cumulative XP needed to reach `level` (level 1 = 0).
+  const L = Math.max(1, Math.min(100, Math.round(Number(level) || 1)));
+  let total = 0;
+  for (let i = 1; i < L; i++) total += Math.round(100 * Math.pow(i, 1.5));
+  return total;
+}
+
+export function levelFromXp(xp) {
+  const x = Math.max(0, Number(xp) || 0);
+  let level = 1;
+  for (let L = 2; L <= 100; L++) {
+    if (x >= xpForLevel(L)) level = L; else break;
+  }
+  return level;
+}
+
 export function getProfile() {
   let p = readJson(PROFILE_KEY, null);
   if (!p || typeof p !== 'object') {
     const name = `${NAME_CALLSIGNS[Math.floor(Math.random() * NAME_CALLSIGNS.length)]} ${faNum(Math.floor(100 + Math.random() * 900))}`;
-    p = { name, muted: false, bestScore: 0, matches: 0, wins: 0, kills: 0, crates: 0, coins: 0, ownedSkins: [], equippedSkin: '', mode: 'classic', playerId: '', authToken: '', authType: 'guest', email: '', synced: false, avatar: '' };
+    p = { name, muted: false, bestScore: 0, matches: 0, wins: 0, kills: 0, crates: 0, coins: 0, xp: 0, level: 1, ownedSkins: [], equippedSkin: '', mode: 'classic', playerId: '', authToken: '', authType: 'guest', email: '', synced: false, avatar: '' };
     writeJson(PROFILE_KEY, p);
   }
   return {
@@ -57,6 +74,8 @@ export function getProfile() {
     kills: Number.isFinite(p.kills) ? p.kills : 0,
     crates: Number.isFinite(p.crates) ? p.crates : 0,
     coins: Number.isFinite(p.coins) ? p.coins : 0,
+    xp: Number.isFinite(p.xp) ? Math.max(0, p.xp) : 0,
+    level: levelFromXp(Number.isFinite(p.xp) ? p.xp : 0),
     avatar: typeof p.avatar === 'string' ? p.avatar : '',
     ownedSkins: Array.isArray(p.ownedSkins) ? p.ownedSkins.filter((x) => typeof x === 'string') : [],
     equippedSkin: typeof p.equippedSkin === 'string' ? p.equippedSkin : '',
@@ -74,17 +93,21 @@ export function saveProfile(patch) {
   const cur = getProfile();
   const next = { ...cur, ...patch };
   if (patch && patch.name != null) next.name = sanitizeName(patch.name, cur.name);
+  if (patch && patch.xp != null) next.xp = Math.max(0, Number(patch.xp) || 0);
+  next.level = levelFromXp(next.xp);
   writeJson(PROFILE_KEY, next);
   return next;
 }
 
 export function recordMatchResult(result) {
   const cur = getProfile();
+  const earnedXp = Math.max(0, Math.round((result.score || 0) / 5) + (result.kills || 0) * 10 + (result.result === 'win' ? 100 : 0));
   return saveProfile({
     matches: cur.matches + 1,
     wins: cur.wins + (result.result === 'win' ? 1 : 0),
     kills: cur.kills + (result.kills || 0),
     bestScore: Math.max(cur.bestScore, result.score || 0),
+    xp: (cur.xp || 0) + earnedXp,
   });
 }
 
