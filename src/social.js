@@ -269,6 +269,31 @@ export async function fetchDuelLive(id) {
   return res.data.duel;
 }
 
+export async function sendDuelVoice(id, payload = {}) {
+  const p = getProfile();
+  const body = payload.hangup ? { hangup: true } : { sdp: String(payload.sdp || ''), type: payload.type === 'answer' ? 'answer' : 'offer' };
+  const res = await apiFetch(`duels/${encodeURIComponent(id)}/voice`, {
+    method: 'POST',
+    headers: authHeaders(p.authToken, { 'Content-Type': 'application/json' }),
+    body: JSON.stringify(body),
+  }, 6000);
+  if (!res.ok || !res.data || !res.data.voice) {
+    const code = (res.data && res.data.error) || `HTTP ${res.status}`;
+    const err = new Error(code); err.code = code; throw err;
+  }
+  return res.data.voice;
+}
+
+export async function fetchDuelVoice(id) {
+  const p = getProfile();
+  const res = await apiFetch(`duels/${encodeURIComponent(id)}/voice`, { headers: authHeaders(p.authToken) }, 6000);
+  if (!res.ok || !res.data || !res.data.voice) {
+    const code = (res.data && res.data.error) || `HTTP ${res.status}`;
+    const err = new Error(code); err.code = code; throw err;
+  }
+  return res.data.voice;
+}
+
 export async function removeFriend(rawId) {
   const friendId = normalizePlayerId(rawId);
   if (!friendId) return false;

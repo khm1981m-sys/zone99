@@ -27,6 +27,7 @@ import {
   uploadAvatar, pingPlayer, fetchOnlinePlayers,
   sendChatMessage, fetchChatMessages,
 } from './social.js';
+import { DuelVoice } from './voice.js';
 
 // ---------------------------------------------------------------------------
 // Element cache
@@ -57,7 +58,7 @@ const IDS = [
   'missionsQuickBtn', 'friendsOverlay', 'friendsCloseBtn', 'friendsMyId', 'friendsCopyIdBtn',
   'profileOverlay', 'profileCloseBtn', 'profileBody', 'profileBtn',
   'chatOverlay', 'chatCloseBtn', 'chatMessages', 'chatInput', 'chatSendBtn',
-  'friendAddForm', 'friendIdInput', 'friendAddBtn', 'friendsList', 'friendsStatus', 'duelsList', 'duelsStatus', 'duelBar',
+  'friendAddForm', 'friendIdInput', 'friendAddBtn', 'friendsList', 'friendsStatus', 'duelsList', 'duelsStatus', 'duelBar', 'duelMicBtn',
   'accountPasswordForm', 'accountPasswordInput', 'accountCurrentPasswordInput', 'accountPasswordSaveBtn',
   'accountRecoverForm', 'recoverIdInput', 'recoverPasswordInput', 'recoverBtn',
   'accountPanel', 'accountKind', 'accountName', 'accountLevel', 'accountXpBar', 'accountXpText', 'playerIdText', 'copyPlayerIdBtn', 'guestLoginBtn',
@@ -88,6 +89,7 @@ const state = {
   board: { entries: [], total: 0, offline: false, loading: false, updatedAt: 0, period: 'daily' },
   friends: { list: [], loading: false, error: null },
   duels: { list: [], loading: false, error: null },
+  voice: null,
   onlinePlayers: [],
   duel: null,
   isTouchDevice: false,
@@ -541,8 +543,10 @@ async function playDuel(id) {
     }
     state.duel = {
       id: accepted.id, seed: Number(accepted.seed) || 0, opponentName: o.name, opponentId: o.id,
+      isCaller: accepted.challengerId === state.profile.playerId,
       opponent: null, myLiveScore: 0, opponentScore: null, myFinalScore: null, syncTimer: null, pollTimer: null,
     };
+    state.voice = null;
     closeOverlay();
     startGame();
   } catch (err) {
@@ -556,6 +560,8 @@ async function playDuel(id) {
 }
 
 function stopDuelLive() {
+  if (state.voice) { try { state.voice.stop(true); } catch (err) {} state.voice = null; }
+  updateMicBtn('off');
   const d = state.duel;
   if (!d) return;
   if (d.syncTimer) clearInterval(d.syncTimer);
@@ -617,6 +623,36 @@ function startDuelLive(duelCtx) {
   duelCtx.pollTimer = setInterval(poll, 900);
 }
 
+function updateMicBtn(mode) {
+  const btn = els.duelMicBtn;
+  if (!btn) return;
+  if (!state.duel) { btn.classList.add('hidden'); return; }
+  btn.classList.remove('hidden');
+  const labels = {
+    requesting: '🎤 در حال اتصال…', connecting: '🎤 در حال اتصال…', connected: '🎤 صحبت روشن — قطع',
+    denied: '🚫 دسترسی میکروفون داده نشد', unsupported: '🚫 میکروفون پشتیبانی نمی‌شود',
+    failed: '⚠️ اتصال صدا برقرار نشد', ended: '🎤 صحبت', off: '🎤 صحبت',
+  };
+  btn.textContent = labels[mode] || labels.off;
+  btn.dataset.mode = mode || 'off';
+  btn.classList.toggle('is-live', mode === 'connected' || mode === 'connecting' || mode === 'requesting');
+}
+
+async function toggleDuelVoice() {
+  const d = state.duel;
+  if (!d) return;
+  if (state.voice) {
+    try { state.voice.stop(true); } catch (err) {}
+    state.voice = null;
+    updateMicBtn('off');
+    return;
+  }
+  const voice = new DuelVoice(d.id, !!d.isCaller, (s) => updateMicBtn(s));
+  state.voice = voice;
+  await voice.start();
+  if (state.voice !== voice) { try { voice.stop(true); } catch (err) {} }
+}
+
 function updateDuelHud(g) {
   const el = els.duelBar;
   if (!el) return;
@@ -626,8 +662,10 @@ function updateDuelHud(g) {
       el.classList.add('hidden');
       el.dataset.key = '';
     }
+    updateMicBtn('off');
     return;
   }
+  updateMicBtn((state.voice && els.duelMicBtn && els.duelMicBtn.dataset.mode) || 'off');
   const opp = d.opponent;
   const fresh = opp && opp.at && Date.now() - opp.at < 8000;
   const myLive = computeScore({
@@ -2174,6 +2212,7 @@ function setupMenuUI() {
   // Overlay buttons.
   els.pauseCloseBtn.addEventListener('click', closeOverlay);
   els.resumeBtn.addEventListener('click', closeOverlay);
+  if (els.duelMicBtn) els.duelMicBtn.addEventListener('click', toggleDuelVoice);
   els.restartBtn.addEventListener('click', () => startGame());
   els.exitToMenuBtn.addEventListener('click', exitToMenu);
   els.boardCloseBtn.addEventListener('click', closeOverlay);

@@ -168,6 +168,11 @@ function clampCoinCount(raw, max) {
   return Math.max(0, Math.min(max, Math.round(n)));
 }
 
+function parseVoice(raw) {
+  if (!raw) return null;
+  try { const v = JSON.parse(raw); return v && typeof v === 'object' ? v : null; } catch (err) { return null; }
+}
+
 function publicDuel(row) {
   return {
     id: row.id,
@@ -188,6 +193,10 @@ function publicDuel(row) {
     opponentAlive: !!Number(row.opponent_alive),
     opponentLiveAt: Number(row.opponent_live_at) || 0,
     opponentLiveScore: Number(row.opponent_live_score) || 0,
+    challengerVoice: parseVoice(row.challenger_voice),
+    opponentVoice: parseVoice(row.opponent_voice),
+    challengerVoiceAt: Number(row.challenger_voice_at) || 0,
+    opponentVoiceAt: Number(row.opponent_voice_at) || 0,
     status: row.status,
     createdAt: Number(row.created_at) || 0,
     updatedAt: Number(row.updated_at) || 0,
@@ -298,6 +307,34 @@ async function handleDuelLive(request, env, me, duelId) {
   }
   const row = await loadDuel(env, d.id);
   return json({ ok: true, duel: publicDuel(row) });
+}
+
+async function handleDuelVoice(request, env, me, duelId) {
+  const d = await loadDuel(env, duelId);
+  if (!d) return json({ error: 'duel_not_found', message: 'Duel not found' }, 404);
+  const isChallenger = d.challenger_id === me.row.id;
+  const isOpponent = d.opponent_id === me.row.id;
+  if (!isChallenger && !isOpponent) return json({ error: 'not_in_duel', message: 'You are not in this duel' }, 403);
+  if (request.method === 'GET') return json({ ok: true, voice: publicDuel(d) });
+  const parsed = await readJsonBody(request);
+  if (parsed.error) return parsed.error;
+  const now = Date.now();
+  let stored = null;
+  if (!parsed.body.hangup) {
+    const sdp = String(parsed.body.sdp || '');
+    const type = parsed.body.type === 'answer' ? 'answer' : 'offer';
+    if (!sdp || sdp.length > 20000) return json({ error: 'invalid_voice', message: 'Invalid voice data' }, 400);
+    stored = JSON.stringify({ sdp, type, at: now });
+  }
+  if (isChallenger) {
+    await env.DB.prepare('UPDATE duels SET challenger_voice = ?2, challenger_voice_at = ?3, updated_at = ?3 WHERE id = ?1')
+      .bind(d.id, stored, now).run();
+  } else {
+    await env.DB.prepare('UPDATE duels SET opponent_voice = ?2, opponent_voice_at = ?3, updated_at = ?3 WHERE id = ?1')
+      .bind(d.id, stored, now).run();
+  }
+  const row = await loadDuel(env, d.id);
+  return json({ ok: true, voice: publicDuel(row) });
 }
 
 async function handleSetPassword(request, env, me) {
@@ -454,6 +491,8 @@ async function ensureSchema(env) {
         'challenger_live_at INTEGER NOT NULL DEFAULT 0', 'challenger_live_score INTEGER NOT NULL DEFAULT 0',
         'opponent_x REAL', 'opponent_y REAL', 'opponent_alive INTEGER NOT NULL DEFAULT 0',
         'opponent_live_at INTEGER NOT NULL DEFAULT 0', 'opponent_live_score INTEGER NOT NULL DEFAULT 0',
+        'challenger_voice TEXT', 'opponent_voice TEXT',
+        'challenger_voice_at INTEGER NOT NULL DEFAULT 0', 'opponent_voice_at INTEGER NOT NULL DEFAULT 0',
       ]) {
         try { await env.DB.prepare(`ALTER TABLE duels ADD COLUMN ${col}`).run(); } catch (err) { /* column already exists */ }
       }
@@ -519,7 +558,11 @@ async function ensureSchema(env) {
         opponent_y REAL,
         opponent_alive INTEGER NOT NULL DEFAULT 0,
         opponent_live_at INTEGER NOT NULL DEFAULT 0,
-        opponent_live_score INTEGER NOT NULL DEFAULT 0
+        opponent_live_score INTEGER NOT NULL DEFAULT 0,
+        challenger_voice TEXT,
+        opponent_voice TEXT,
+        challenger_voice_at INTEGER NOT NULL DEFAULT 0,
+        opponent_voice_at INTEGER NOT NULL DEFAULT 0
       )`),
       env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_duels_challenger ON duels(challenger_id, updated_at)'),
       env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_duels_opponent ON duels(opponent_id, updated_at)'),
@@ -1034,6 +1077,10 @@ export default {
         if (action === 'live') {
           if (request.method !== 'GET' && request.method !== 'POST') return json({ error: 'method_not_allowed' }, 405, { Allow: 'GET, POST' });
           return await handleDuelLive(request, env, auth, duelId);
+        }
+        if (action === 'voice') {
+          if (request.method !== 'GET' && request.method !== 'POST') return json({ error: 'method_not_allowed' }, 405, { Allow: 'GET, POST' });
+          return await handleDuelVoice(request, env, auth, duelId);
         }
         return json({ error: 'not_found' }, 404);
       }
