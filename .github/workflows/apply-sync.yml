@@ -1,0 +1,36 @@
+name: Apply preview source sync
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download files
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/sync
+          base="https://zone99-y3ya3i-preview.freebuff.site/__sync"
+          for f in leaderboard main game render3d; do
+            curl -fsSL "$base/$f.js" -o "/tmp/sync/$f.js"
+          done
+          sha1sum /tmp/sync/*.js
+          grep -q "drawHealthTags" /tmp/sync/render3d.js
+          grep -q "showHpUntil" /tmp/sync/game.js
+          grep -q "boardRetryTimer" /tmp/sync/main.js
+          grep -q "requestJson" /tmp/sync/leaderboard.js
+          cp /tmp/sync/leaderboard.js src/leaderboard.js
+          cp /tmp/sync/main.js src/main.js
+          cp /tmp/sync/game.js src/game.js
+          cp /tmp/sync/render3d.js src/render3d.js
+      - name: Commit and push
+        run: |
+          set -euo pipefail
+          git config user.name "zone99-sync"
+          git config user.email "zone99-sync@users.noreply.github.com"
+          git rm -q .github/workflows/apply-sync.yml
+          git add src/leaderboard.js src/main.js src/game.js src/render3d.js
+          git commit -m "Show enemy health bars in 3D and keep the leaderboard online"
+          git push
