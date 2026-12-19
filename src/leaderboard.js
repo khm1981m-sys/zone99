@@ -144,14 +144,35 @@ async function fetchWithTimeout(url, options = {}, ms = 4500) {
   }
 }
 
+// Fetch JSON with a longer timeout and one retry. Slow cloud cold starts and
+// short network drops should not push the board into offline mode.
+async function requestJson(url, options = {}, ms = 9000, tries = 2) {
+  let lastErr;
+  for (let i = 0; i < tries; i++) {
+    try {
+      const res = await fetchWithTimeout(url, options, ms);
+      if (!res.ok) {
+        const err = new Error(`HTTP ${res.status}`);
+        err.status = res.status;
+        throw err;
+      }
+      const ct = res.headers.get('content-type') || '';
+      if (!ct.includes('application/json')) throw new Error('Not JSON');
+      return await res.json();
+    } catch (err) {
+      lastErr = err;
+      // Client errors (except 429) will not get better by retrying.
+      if (err.status && err.status < 500 && err.status !== 429) throw err;
+      if (i < tries - 1) await new Promise((resolve) => setTimeout(resolve, 600));
+    }
+  }
+  throw lastErr;
+}
+
 export async function fetchLeaderboard(period = 'daily') {
   const p = ['daily', 'monthly', 'yearly', 'all'].includes(String(period)) ? period : 'daily';
   try {
-    const res = await fetchWithTimeout(`${API_URL}?limit=50&period=${encodeURIComponent(p)}`, { headers: { Accept: 'application/json' }, cache: 'no-store' }, 4500);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const ct = res.headers.get('content-type') || '';
-    if (!ct.includes('application/json')) throw new Error('Not JSON');
-    const data = await res.json();
+    const data = await requestJson(`${API_URL}?limit=50&period=${encodeURIComponent(p)}`, { headers: { Accept: 'application/json' }, cache: 'no-store' }, 9000, 2);
     if (!data || !Array.isArray(data.entries)) throw new Error('Bad payload');
     const entries = data.entries.map((e, i) => ({
       rank: e.rank || i + 1, name: sanitizeName(e.name || 'مبارز'), score: Math.round(e.score || 0),
@@ -180,13 +201,12 @@ export async function submitScore(payload) {
     playerId: playerId || undefined,
   };
   try {
-    const res = await fetchWithTimeout(API_URL, {
+    // Retrying is safe: the server treats the same matchId as a duplicate.
+    const data = await requestJson(API_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify(body),
-    }, 5500);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
+    }, 9000, 2);
     if (!data || !data.entry) throw new Error('Bad payload');
     return {
       ok: true, local: false, entry: { ...data.entry, isLocal: false },

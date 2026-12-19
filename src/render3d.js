@@ -864,6 +864,58 @@ function drawBullets(b, game, near) {
   }
 }
 
+// Floating health bar above an enemy's head for a few seconds after the player
+// hits them. Bars face the camera (billboard) and sit just above the helmet.
+function drawHealthTags(b, game, time, near, camX, camY, camZ, view) {
+  const now = game.time || 0;
+  const rx = view[0], rz = view[8]; // camera right vector on the ground plane
+  for (const e of game.entities) {
+    if (e.isPlayer || !e.alive || !near(e.x, e.y, 60)) continue;
+    const until = e.showHpUntil || 0;
+    if (!(until > now)) continue;
+    const hpK = Math.max(0, Math.min(1, (e.hp || 0) / (e.maxHp || 100)));
+    const arK = Math.max(0, Math.min(1, (e.armor || 0) / 100));
+    const fadeOut = Math.min(1, (until - now) / 0.7);
+    const fadeIn = Math.min(1, (now - (e.showHpFrom == null ? now : e.showHpFrom)) / 0.12);
+    const alpha = Math.max(0, fadeOut) * Math.max(0, fadeIn);
+    if (alpha <= 0.01) continue;
+    const fresh = Math.max(0, 1 - (now - (e.lastHitTime == null ? -99 : e.lastHitTime)) / 0.2);
+    const cy = 78 + Math.sin(time * 3.4 + (e.id || 0)) * 1.6;
+    // Face the camera for the layout; shade with the sun direction so the bar stays bright.
+    let fx = camX - e.x, fy = camY - cy, fz = camZ - e.y;
+    const fl = Math.hypot(fx, fy, fz) || 1;
+    fx /= fl; fy /= fl; fz /= fl;
+    const lx = LIGHT[0], ly = LIGHT[1], lz = LIGHT[2];
+    const hw = 23 + fresh * 3.5;
+    const hh = 3.6 + fresh * 0.9;
+    const a = (c, k = 1) => [c[0], c[1], c[2], c[3] * alpha * k];
+    const pt = (u, v, w) => [e.x + rx * u + fx * w, cy + v + fy * w, e.y + rz * u + fz * w];
+    const quad = (u0, v0, u1, v1, w, col) => {
+      const A = pt(u0, v0, w), B = pt(u0, v1, w), C = pt(u1, v1, w), D = pt(u1, v0, w);
+      b.quad(A[0], A[1], A[2], B[0], B[1], B[2], C[0], C[1], C[2], D[0], D[1], D[2], lx, ly, lz, col);
+    };
+    // dark backing + light frame + inner track
+    quad(-hw - 1.8, -hh - 1.8, hw + 1.8, hh + 1.8, 0.1, a([0.015, 0.025, 0.035, 0.9]));
+    quad(-hw - 0.9, -hh - 0.9, hw + 0.9, hh + 0.9, 0.25, a([0.66, 0.74, 0.72, 0.8]));
+    quad(-hw, -hh, hw, hh, 0.4, a([0.07, 0.1, 0.11, 0.96]));
+    // health fill, anchored to the screen-left end of the bar
+    const fillCol = hpK > 0.5 ? [0.42, 1.0, 0.24, 1] : hpK > 0.25 ? [1.0, 0.72, 0.18, 1] : [1.0, 0.26, 0.18, 1];
+    if (hpK > 0) {
+      const u1 = -hw + hw * 2 * hpK;
+      quad(-hw, -hh, u1, hh, 0.55, a(fillCol));
+      quad(-hw, hh * 0.2, u1, hh, 0.62, a([1, 1, 1, 0.28]));
+    }
+    // armor strip under the health bar
+    if (e.armor > 0) {
+      quad(-hw, -hh - 4.2, hw, -hh - 1.4, 0.1, a([0.015, 0.025, 0.035, 0.85]));
+      if (arK > 0) quad(-hw + 0.8, -hh - 3.3, -hw + 0.8 + (hw * 2 - 1.6) * arK, -hh - 2.0, 0.55, a([0.38, 0.7, 1.0, 0.95]));
+    }
+    // small pointer aimed at the target
+    const baseV = -(hh + (e.armor > 0 ? 8.2 : 4.6));
+    b.tri(pt(-3.2, baseV, 0.55), pt(3.2, baseV, 0.55), pt(0, baseV - 4.4, 0.55), a(fillCol));
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Shaders
 // ---------------------------------------------------------------------------
@@ -1255,6 +1307,7 @@ export class Renderer3D {
       drawOperator(dyn, ge, time, 0, true);
     }
     drawBullets(dyn, game, near);
+    drawHealthTags(dyn, game, time, near, eyeX, eyeY, eyeZ, view);
 
     // ---- shadows: stencil-marked ground projection ---------------------------------------
     if (this.hasStencil) {

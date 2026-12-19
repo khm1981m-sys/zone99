@@ -1074,6 +1074,11 @@ export class Game {
 
     if (attacker && attacker.isPlayer && attacker.alive && !opts.isZone) {
       attacker.stats.damage += dealt;
+      if (!target.isPlayer) {
+        // Show the target's health above their head in the 3D view after a hit.
+        if (!(target.showHpUntil > this.time)) target.showHpFrom = this.time;
+        target.showHpUntil = this.time + 6;
+      }
       if (!opts.silentNumber) {
         const color = absorbed > hpDmg ? '#8ddeff' : '#ffe08a';
         this.addDamageText(target.x, target.y - 28, dealt, color, target.id);

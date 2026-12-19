@@ -326,12 +326,15 @@ function renderFullBoard() {
   }
 }
 
+let boardRetryTimer = 0;
+
 async function refreshLeaderboard(force = false, period = state.board.period || 'daily') {
   const b = state.board;
   if (b.loading) return;
   if (!force && b.period === period && b.updatedAt && Date.now() - b.updatedAt < 12000) return;
   b.loading = true;
   b.period = period;
+  if (boardRetryTimer) { clearTimeout(boardRetryTimer); boardRetryTimer = 0; }
   renderMenuBoard();
   if (state.overlay === 'leaderboard') renderFullBoard();
   let res;
@@ -343,6 +346,13 @@ async function refreshLeaderboard(force = false, period = state.board.period || 
   state.board = { ...res, loading: false, updatedAt: Date.now(), period: res.period || period };
   renderMenuBoard();
   if (state.overlay === 'leaderboard') renderFullBoard();
+  // While offline, try again in the background so the board comes back on its own.
+  if (res.offline) {
+    boardRetryTimer = setTimeout(() => {
+      boardRetryTimer = 0;
+      if (state.board.offline) refreshLeaderboard(true, state.board.period || period);
+    }, 4000);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -2203,6 +2213,11 @@ async function boot() {
   window.addEventListener('resize', resizeAll);
   window.addEventListener('orientationchange', () => { applyQuality(); setTimeout(applyQuality, 220); });
   document.addEventListener('fullscreenchange', resizeAll);
+  // Reconnect the leaderboard as soon as the network or the tab comes back.
+  window.addEventListener('online', () => refreshLeaderboard(true));
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && state.board.offline) refreshLeaderboard(true);
+  });
 
   renderMenuBoard();
   refreshLeaderboard(true);
