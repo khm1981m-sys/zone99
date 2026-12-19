@@ -109,6 +109,7 @@
                 <button id="shopBtn" class="btn btn-small btn-ghost" type="button">فروشگاه</button>
                           <button id="chatBtn" class="btn btn-small btn-ghost" type="button">چت</button>
                 <button id="supportBtn" class="btn btn-small btn-ghost" type="button">پشتیبانی زون۹۹</button>
+                <button id="coinEventBtn" class="btn btn-small btn-ghost" type="button">رویداد سکه</button>
                 <button id="guestLoginBtn" class="btn btn-small btn-ghost" type="button">ورود مهمان</button>
               </div>
             </div>
@@ -207,6 +208,7 @@
         <div id="killFeed" class="kill-feed" aria-live="polite"></div>
 
         <div id="duelBar" class="duel-bar hidden" aria-live="polite"></div>
+        <div id="coinEventHud" class="duel-bar hidden" aria-live="polite"></div>
 
         <div id="banner" class="banner" aria-live="polite">
           <span class="banner-kicker" id="bannerKicker"></span>
@@ -459,6 +461,23 @@
         <p class="overlay-desc">در نبردها بازی کن تا ماموریت‌ها کامل شوند. جایزهٔ هر ماموریت یک بستهٔ تدارکات است که در شروع نبرد بعدی، یک کیف درمان و یک صفحهٔ زره اضافه به تو می‌دهد.</p>
         <div class="missions-overlay-top"><span class="mission-crates" id="missionCratesOverlay">بستهٔ تدارکات: ۰</span><span class="missions-reset">نیمه‌شب به وقت محلی تازه می‌شود</span></div>
         <div id="missionsOverlayList" class="missions-list"></div>
+      </div>
+    </div>
+
+    <div id="coinEventOverlay" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="coinEventTitle">
+      <div class="overlay-card missions-card">
+        <div class="overlay-head">
+          <div><span class="kicker">رویداد سکه</span><h2 id="coinEventTitle">چالش سکه</h2></div>
+          <button class="overlay-close" id="coinEventCloseBtn" type="button" aria-label="بستن">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+          </button>
+        </div>
+        <p class="overlay-desc">تعداد کشتن لازم و مقدار سکهٔ پاداش را تعیین کن. در یک نبرد، با رسیدن به تعداد کشتن، پاداش سکه می‌گیری.</p>
+        <div style="display:flex;gap:12px;flex-wrap:wrap;margin:12px 0;">
+          <label style="flex:1;min-width:120px;">تعداد کشتن لازم<br><input id="coinEventKillsInput" type="number" min="1" max="100" value="10" style="width:100%;padding:8px;border-radius:8px;border:1px solid #ccc;" /></label>
+          <label style="flex:1;min-width:120px;">مقدار سکهٔ پاداش<br><input id="coinEventCoinsInput" type="number" min="0" max="100000" value="2000" style="width:100%;padding:8px;border-radius:8px;border:1px solid #ccc;" /></label>
+        </div>
+        <button id="coinEventSaveBtn" class="btn btn-primary" type="button">ذخیره و فعال‌سازی</button>
       </div>
     </div>
 

@@ -61,7 +61,8 @@ const IDS = [
   'accountPasswordForm', 'accountPasswordInput', 'accountCurrentPasswordInput', 'accountPasswordSaveBtn',
   'accountRecoverForm', 'recoverIdInput', 'recoverPasswordInput', 'recoverBtn',
   'accountPanel', 'accountKind', 'accountName', 'playerIdText', 'copyPlayerIdBtn', 'guestLoginBtn',
-  'friendsBtn', 'accountCoins', 'shopBtn', 'chatBtn', 'supportBtn', 'viewToggle',
+  'friendsBtn', 'accountCoins', 'shopBtn', 'chatBtn', 'supportBtn', 'coinEventBtn', 'viewToggle',
+  'coinEventOverlay', 'coinEventCloseBtn', 'coinEventKillsInput', 'coinEventCoinsInput', 'coinEventSaveBtn', 'coinEventHud',
 ];
 const els = {};
 for (const id of IDS) els[id] = document.getElementById(id);
@@ -103,6 +104,7 @@ const state = {
   lastAimVec: { x: 1, y: 0 },
   timers: { banner: 0, notice: 0, hit: 0, toast: 0 },
   end: { pending: null, timer: 0, shown: false, result: null },
+  coinEvent: { progress: 0, awarded: false },
   input: {
     keys: new Set(), mouseX: 0, mouseY: 0, mouseDown: false, rightDown: false, firePressed: false,
     moveVec: { x: 0, y: 0 }, aimVec: { x: 0, y: 0, active: false }, touchFire: false, touchAds: false,
@@ -926,6 +928,7 @@ function hideAllOverlays() {
   if (els.profileOverlay) els.profileOverlay.classList.add('hidden');
   if (els.shopOverlay) els.shopOverlay.classList.add('hidden');
   if (els.chatOverlay) els.chatOverlay.classList.add('hidden');
+  if (els.coinEventOverlay) els.coinEventOverlay.classList.add('hidden');
   els.leaderboardOverlay.style.zIndex = '';
 }
 
@@ -1185,6 +1188,96 @@ function openMap() {
 }
 
 // ---------------------------------------------------------------------------
+// Coin event challenge
+// ---------------------------------------------------------------------------
+const COIN_EVENT_KEY = 'zone99.coinEvent.v1';
+
+function getCoinEvent() {
+  try {
+    const raw = localStorage.getItem(COIN_EVENT_KEY);
+    const d = raw ? JSON.parse(raw) : null;
+    if (d && typeof d === 'object') {
+      return {
+        required: Math.max(1, Math.round(Number(d.required) || 10)),
+        reward: Math.max(0, Math.round(Number(d.reward) || 0)),
+        active: !!d.active,
+      };
+    }
+  } catch (e) { /* ignore */ }
+  return { required: 10, reward: 2000, active: false };
+}
+
+function saveCoinEventSettings(required, reward) {
+  const data = { required: Math.max(1, Math.round(Number(required) || 10)), reward: Math.max(0, Math.round(Number(reward) || 0)), active: true };
+  try { localStorage.setItem(COIN_EVENT_KEY, JSON.stringify(data)); } catch (e) { /* ignore */ }
+  return data;
+}
+
+function openCoinEvent() {
+  hideAllOverlays();
+  state.overlay = 'coinEvent';
+  resetInputs();
+  if (els.coinEventOverlay) els.coinEventOverlay.classList.remove('hidden');
+  const ev = getCoinEvent();
+  if (els.coinEventKillsInput) els.coinEventKillsInput.value = String(ev.required || 10);
+  if (els.coinEventCoinsInput) els.coinEventCoinsInput.value = String(ev.reward || 2000);
+}
+
+function closeCoinEvent() {
+  if (els.coinEventOverlay) els.coinEventOverlay.classList.add('hidden');
+  state.overlay = null;
+  resetInputs();
+}
+
+function saveCoinEvent() {
+  const req = Math.max(1, Math.round(Number(els.coinEventKillsInput && els.coinEventKillsInput.value) || 10));
+  const rew = Math.max(0, Math.round(Number(els.coinEventCoinsInput && els.coinEventCoinsInput.value) || 0));
+  saveCoinEventSettings(req, rew);
+  closeCoinEvent();
+  showToast(`رویداد سکه فعال شد: ${faNum(req)} کشتن = ${faNum(rew)} سکه`);
+}
+
+function updateCoinEventHud(g) {
+  const el = els.coinEventHud;
+  if (!el) return;
+  const ev = getCoinEvent();
+  if (!ev.active) {
+    if (!el.classList.contains('hidden')) el.classList.add('hidden');
+    return;
+  }
+  const prog = state.coinEvent.progress || 0;
+  const req = ev.required;
+  const key = `${prog}|${req}|${ev.reward}|${state.coinEvent.awarded ? 1 : 0}`;
+  el.classList.remove('hidden');
+  if (el.dataset.key === key) return;
+  el.dataset.key = key;
+  const done = state.coinEvent.awarded ? ' • تکمیل شد' : '';
+  el.innerHTML = `<span class="duel-bar-title">رویداد سکه</span><span class="duel-bar-score">${faNum(Math.min(prog, req))} / ${faNum(req)} حذف${done}</span><span class="duel-bar-status">پاداش: ${faNum(ev.reward)} سکه</span>`;
+}
+
+function awardCoinEventIfNeeded(g) {
+  const ev = getCoinEvent();
+  if (!ev.active || state.coinEvent.awarded) return;
+  const prog = state.coinEvent.progress || 0;
+  if (prog < ev.required) return;
+  state.coinEvent.awarded = true;
+  const p = state.profile || getProfile();
+  state.profile = saveProfile({ coins: (p.coins || 0) + ev.reward });
+  renderAccount();
+  if (els.accountCoins) els.accountCoins.textContent = faNum(state.profile.coins || 0);
+  showToast(`رویداد سکه تکمیل شد! +${faNum(ev.reward)} سکه`, 4000);
+  updateCoinEventHud(g);
+}
+
+function handleCoinEventKill() {
+  const ev = getCoinEvent();
+  if (!ev.active || state.coinEvent.awarded) return;
+  state.coinEvent.progress = (state.coinEvent.progress || 0) + 1;
+  if (state.game) updateCoinEventHud(state.game);
+  awardCoinEventIfNeeded(state.game);
+}
+
+// ---------------------------------------------------------------------------
 // Game events
 // ---------------------------------------------------------------------------
 function addFeedItem(build) {
@@ -1237,6 +1330,7 @@ function handleKillEvent(data) {
     item.append(kn, wb, vn);
   });
   if (byMe) showNotice(`حذف شد: ${v.name}`, 'ok');
+  if (byMe) handleCoinEventKill();
 }
 
 function handleGameEvent(type, data) {
@@ -1452,6 +1546,7 @@ function updateHUD(g, dt, now) {
   css('zoneVignette', 'opacity', outside ? '0.9' : '0');
   cls('zoneWarning', 'show', outside && !g.over && g.phase === 'playing');
   cls('hud', 'dropping', g.phase === 'drop');
+  updateCoinEventHud(g);
 }
 
 function updateCrosshair(g, now) {
@@ -1801,6 +1896,9 @@ function setupMenuUI() {
   if (els.shopBtn) els.shopBtn.addEventListener('click', openShop);
   if (els.chatBtn) els.chatBtn.addEventListener('click', openChat);
   if (els.supportBtn) els.supportBtn.addEventListener('click', openSupport);
+  if (els.coinEventBtn) els.coinEventBtn.addEventListener('click', openCoinEvent);
+  if (els.coinEventCloseBtn) els.coinEventCloseBtn.addEventListener('click', closeCoinEvent);
+  if (els.coinEventSaveBtn) els.coinEventSaveBtn.addEventListener('click', saveCoinEvent);
   els.guestLoginBtn.addEventListener('click', handleGuestLoginClick);
   els.copyPlayerIdBtn.addEventListener('click', copyPlayerId);
   els.friendsCopyIdBtn.addEventListener('click', copyPlayerId);
@@ -2128,6 +2226,8 @@ function startGame() {
     if (sub) sub.textContent = `${duelCtx ? 'دوئل با ' + duelCtx.opponentName + ' • ' : ''}${GAME_MODES[mode].name} • در حال فرود در جزیرهٔ خاکستر…`;
   }
   const seed = duelCtx && duelCtx.seed ? duelCtx.seed : (((Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0) || 1);
+  state.coinEvent.progress = 0;
+  state.coinEvent.awarded = false;
   state.game = new Game(state.world, {
     playerName: name, seed, audio: state.audio, onEvent: handleGameEvent, touchMode: state.touch, mode, bonusSupplies,
   });
