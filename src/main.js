@@ -61,7 +61,7 @@ const IDS = [
   'accountPasswordForm', 'accountPasswordInput', 'accountCurrentPasswordInput', 'accountPasswordSaveBtn',
   'accountRecoverForm', 'recoverIdInput', 'recoverPasswordInput', 'recoverBtn',
   'accountPanel', 'accountKind', 'accountName', 'playerIdText', 'copyPlayerIdBtn', 'guestLoginBtn',
-  'friendsBtn', 'accountCoins', 'shopBtn', 'chatBtn', 'supportBtn', 'coinEventBtn', 'viewToggle',
+  'friendsBtn', 'accountCoins', 'shopBtn', 'chatBtn', 'supportBtn', 'coinEventBtn', 'coinEventStatus', 'viewToggle',
   'coinEventOverlay', 'coinEventCloseBtn', 'coinEventKillsInput', 'coinEventCoinsInput', 'coinEventSaveBtn', 'coinEventHud',
 ];
 const els = {};
@@ -397,7 +397,8 @@ function renderAccount() {
   if (els.playerIdText) els.playerIdText.textContent = p.playerId || '…';
   if (els.accountCoins) els.accountCoins.textContent = faNum(p.coins || 0);
   if (els.friendsMyId) els.friendsMyId.textContent = p.playerId || '…';
-  if (els.coinEventBtn) els.coinEventBtn.style.display = isAdminPlayer(p && p.playerId) ? '' : 'none';
+  if (els.coinEventBtn) els.coinEventBtn.style.display = '';
+  updateCoinEventStatus();
   if (els.accountPanel) els.accountPanel.classList.toggle('google', isGoogle);
   const hasId = !!p.playerId;
   if (els.copyPlayerIdBtn) els.copyPlayerIdBtn.disabled = !hasId;
@@ -1227,27 +1228,47 @@ function setCoinEventConfig(ev) {
   try { localStorage.setItem(COIN_EVENT_KEY, JSON.stringify(coinEventConfig)); } catch (e) { /* ignore */ }
 }
 
+function updateCoinEventStatus() {
+  const el = els.coinEventStatus;
+  if (!el) return;
+  const ev = getCoinEvent();
+  if (!ev.active) { el.classList.add('hidden'); el.textContent = ''; return; }
+  el.classList.remove('hidden');
+  el.textContent = `رویداد سکه فعال: ${faNum(ev.required)} کشتن = ${faNum(ev.reward)} سکه`;
+}
+
 async function fetchCoinEventConfig() {
   try {
     const res = await apiFetch('coin-event', { headers: { Accept: 'application/json' } }, 5000);
     if (res.ok && res.data && res.data.event) {
       setCoinEventConfig(res.data.event);
       if (state.game) updateCoinEventHud(state.game);
+      updateCoinEventStatus();
       return;
     }
   } catch (e) { /* ignore */ }
   loadCoinEventCache();
   if (state.game) updateCoinEventHud(state.game);
+  updateCoinEventStatus();
 }
 
-function openCoinEvent() {
+async function openCoinEvent() {
+  await fetchCoinEventConfig();
   hideAllOverlays();
   state.overlay = 'coinEvent';
   resetInputs();
   if (els.coinEventOverlay) els.coinEventOverlay.classList.remove('hidden');
   const ev = getCoinEvent();
-  if (els.coinEventKillsInput) els.coinEventKillsInput.value = String(ev.required || 10);
-  if (els.coinEventCoinsInput) els.coinEventCoinsInput.value = String(ev.reward || 2000);
+  const isAdmin = isAdminPlayer((state.profile || getProfile()).playerId);
+  if (els.coinEventKillsInput) {
+    els.coinEventKillsInput.value = String(ev.required || 10);
+    els.coinEventKillsInput.disabled = !isAdmin;
+  }
+  if (els.coinEventCoinsInput) {
+    els.coinEventCoinsInput.value = String(ev.reward || 2000);
+    els.coinEventCoinsInput.disabled = !isAdmin;
+  }
+  if (els.coinEventSaveBtn) els.coinEventSaveBtn.style.display = isAdmin ? '' : 'none';
 }
 
 function closeCoinEvent() {
@@ -1257,6 +1278,7 @@ function closeCoinEvent() {
 }
 
 async function saveCoinEvent() {
+  if (!isAdminPlayer((state.profile || getProfile()).playerId)) return;
   const req = Math.max(1, Math.round(Number(els.coinEventKillsInput && els.coinEventKillsInput.value) || 10));
   const rew = Math.max(0, Math.round(Number(els.coinEventCoinsInput && els.coinEventCoinsInput.value) || 0));
   const p = await ensurePlayer();
