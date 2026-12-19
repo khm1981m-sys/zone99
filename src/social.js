@@ -55,7 +55,7 @@ export async function ensurePlayer() {
       }, 5500);
       if (res.ok && res.data && res.data.player) {
         const pl = res.data.player;
-        return saveProfile({ playerId: pl.id, name: p.name, authType: 'guest', synced: true });
+        return saveProfile({ playerId: pl.id, name: p.name, authType: 'guest', synced: true, avatar: pl.avatar || p.avatar || '' });
       }
       if (res.status === 409) {
         // ID collision (very rare): pick a new one and try again.
@@ -278,4 +278,48 @@ export async function removeFriend(rawId) {
     headers: authHeaders(p.authToken),
   }, 6000);
   return res.ok;
+}
+
+export async function uploadAvatar(dataUrl) {
+  const p = getProfile();
+  const res = await apiFetch('players/avatar', {
+    method: 'POST',
+    headers: authHeaders(p.authToken, { 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ avatar: dataUrl }),
+  }, 8000);
+  if (!res.ok || !res.data || !res.data.player) {
+    const code = (res.data && res.data.error) || `HTTP ${res.status}`;
+    const err = new Error(code);
+    err.code = code;
+    throw err;
+  }
+  const pl = res.data.player;
+  saveProfile({ avatar: pl.avatar || '' });
+  return pl.avatar || '';
+}
+
+export async function pingPlayer() {
+  const p = getProfile();
+  if (!p.authToken) return false;
+  try {
+    const res = await apiFetch('players/ping', {
+      method: 'POST',
+      headers: authHeaders(p.authToken),
+    }, 4000);
+    return !!(res && res.ok);
+  } catch (err) {
+    return false;
+  }
+}
+
+export async function fetchOnlinePlayers() {
+  const p = getProfile();
+  const res = await apiFetch('players/online', { headers: authHeaders(p.authToken) }, 6000);
+  if (!res.ok || !res.data) {
+    const code = (res.data && res.data.error) || `HTTP ${res.status}`;
+    const err = new Error(code);
+    err.code = code;
+    throw err;
+  }
+  return Array.isArray(res.data.players) ? res.data.players : [];
 }

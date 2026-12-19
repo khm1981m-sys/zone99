@@ -45,7 +45,7 @@ export function getProfile() {
   let p = readJson(PROFILE_KEY, null);
   if (!p || typeof p !== 'object') {
     const name = `${NAME_CALLSIGNS[Math.floor(Math.random() * NAME_CALLSIGNS.length)]} ${faNum(Math.floor(100 + Math.random() * 900))}`;
-    p = { name, muted: false, bestScore: 0, matches: 0, wins: 0, kills: 0, crates: 0, coins: 0, ownedSkins: [], equippedSkin: '', mode: 'classic', playerId: '', authToken: '', authType: 'guest', email: '', synced: false };
+    p = { name, muted: false, bestScore: 0, matches: 0, wins: 0, kills: 0, crates: 0, coins: 0, ownedSkins: [], equippedSkin: '', mode: 'classic', playerId: '', authToken: '', authType: 'guest', email: '', synced: false, avatar: '' };
     writeJson(PROFILE_KEY, p);
   }
   return {
@@ -57,6 +57,7 @@ export function getProfile() {
     kills: Number.isFinite(p.kills) ? p.kills : 0,
     crates: Number.isFinite(p.crates) ? p.crates : 0,
     coins: Number.isFinite(p.coins) ? p.coins : 0,
+    avatar: typeof p.avatar === 'string' ? p.avatar : '',
     ownedSkins: Array.isArray(p.ownedSkins) ? p.ownedSkins.filter((x) => typeof x === 'string') : [],
     equippedSkin: typeof p.equippedSkin === 'string' ? p.equippedSkin : '',
     mode: typeof p.mode === 'string' && p.mode ? p.mode : 'classic',
@@ -180,7 +181,7 @@ export async function fetchLeaderboard(period = 'daily') {
       kills: Math.max(0, Math.round(e.kills || 0)), placement: Math.max(1, Math.round(e.placement || 36)),
       result: e.result === 'win' ? 'win' : 'eliminated', damage: Math.max(0, Math.round(e.damage || 0)),
       survived: Math.max(0, Math.round(e.survived || 0)), coins: Math.max(0, Math.round(Number(e.coins) || 0)),
-      createdAt: Number(e.createdAt) || 0, isLocal: false,
+      createdAt: Number(e.createdAt) || 0, isLocal: false, avatar: typeof e.avatar === 'string' ? e.avatar : '',
     }));
     return { entries, total: Number(data.total) || entries.length, offline: false, updatedAt: Number(data.updatedAt) || Date.now() };
   } catch (err) {

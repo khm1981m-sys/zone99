@@ -24,6 +24,7 @@ import {
   normalizePlayerId, fetchFriends, addFriend, removeFriend,
   setAccountPassword, recoverAccount,
   fetchDuels, createDuel, acceptDuel, submitDuelScore, sendDuelLive, fetchDuelLive,
+  uploadAvatar, pingPlayer, fetchOnlinePlayers,
 } from './social.js';
 
 // ---------------------------------------------------------------------------
@@ -84,6 +85,7 @@ const state = {
   board: { entries: [], total: 0, offline: false, loading: false, updatedAt: 0, period: 'daily' },
   friends: { list: [], loading: false, error: null },
   duels: { list: [], loading: false, error: null },
+  onlinePlayers: [],
   duel: null,
   isTouchDevice: false,
   touch: false,
@@ -238,6 +240,17 @@ function createBoardRow(entry, { full = false, highlight = false } = {}) {
   rank.textContent = faNum(entry.rank);
   const who = document.createElement('div');
   who.className = 'b-who';
+  const avatar = document.createElement('span');
+  avatar.className = 'b-avatar';
+  if (entry.avatar) {
+    const img = document.createElement('img');
+    img.src = entry.avatar;
+    img.alt = '';
+    avatar.appendChild(img);
+  } else {
+    avatar.textContent = Array.from(String(entry.name || 'م'))[0] || 'م';
+  }
+  who.appendChild(avatar);
   const strong = document.createElement('strong');
   strong.textContent = entry.name;
   who.appendChild(strong);
@@ -671,9 +684,16 @@ function renderProfile() {
   const equipped = p.equippedSkin ? ((getSkin(p.equippedSkin) && getSkin(p.equippedSkin).name) || p.equippedSkin) : 'پیش‌فرض';
   const ownedCount = Array.isArray(p.ownedSkins) ? p.ownedSkins.length : 0;
   const winRate = p.matches ? Math.round((p.wins || 0) / p.matches * 100) : 0;
+  const avatarHtml = p.avatar
+    ? `<img class="profile-avatar-img" src="${escHtml(p.avatar)}" alt="" />`
+    : `<span class="profile-avatar-initial">${escHtml(Array.from(String(p.name || 'م'))[0] || 'م')}</span>`;
   els.profileBody.innerHTML = `
     <div class="profile-head">
-      <div class="profile-avatar" aria-hidden="true">${escHtml(Array.from(String(p.name || 'م'))[0] || 'م')}</div>
+      <label class="profile-avatar-wrap" for="profileAvatarInput" title="تغییر عکس پروفایل">
+        <div class="profile-avatar" aria-hidden="true">${avatarHtml}</div>
+        <span class="profile-avatar-edit">📷</span>
+      </label>
+      <input id="profileAvatarInput" type="file" accept="image/*" class="profile-avatar-file" />
       <div class="profile-who">
         <strong>${escHtml(p.name || 'مبارز')}</strong>
         <span class="account-kind">${isGoogle ? 'حساب گوگل' : 'کاربر مهمان'}</span>
@@ -696,9 +716,91 @@ function renderProfile() {
     </div>
     <div class="profile-actions">
       <button id="profileCopyIdBtn" class="btn btn-small btn-ghost" type="button">کپی شناسه</button>
+      <button id="profileAvatarBtn" class="btn btn-small btn-ghost" type="button">آپلود عکس</button>
+    </div>
+    <div class="profile-online">
+      <h3>بازیکنان آنلاین</h3>
+      <div id="profileOnlineList" class="friends-list" aria-live="polite"></div>
     </div>`;
   const btn = document.getElementById('profileCopyIdBtn');
   if (btn) btn.addEventListener('click', copyPlayerId);
+  const avatarInput = document.getElementById('profileAvatarInput');
+  const avatarBtn = document.getElementById('profileAvatarBtn');
+  if (avatarBtn && avatarInput) {
+    avatarBtn.addEventListener('click', () => avatarInput.click());
+    avatarInput.addEventListener('change', async () => {
+      const file = avatarInput.files && avatarInput.files[0];
+      if (!file) return;
+      try {
+        const dataUrl = await resizeImageFile(file, 128);
+        await uploadAvatar(dataUrl);
+        state.profile = { ...(state.profile || getProfile()), avatar: dataUrl };
+        saveProfile({ avatar: dataUrl });
+        renderProfile();
+        renderAccount();
+        showToast('عکس پروفایل آپلود شد');
+      } catch (err) {
+        showToast('آپلود عکس انجام نشد');
+      } finally {
+        avatarInput.value = '';
+      }
+    });
+  }
+  renderOnlinePlayers();
+}
+
+async function renderOnlinePlayers() {
+  const list = document.getElementById('profileOnlineList');
+  if (!list) return;
+  const players = state.onlinePlayers || [];
+  if (!players.length) {
+    list.innerHTML = '<div class="friends-empty">کسی آنلاین نیست</div>';
+    return;
+  }
+  list.innerHTML = players.map((pl) => {
+    const avatar = pl.avatar
+      ? `<img class="online-avatar-img" src="${escHtml(pl.avatar)}" alt="" />`
+      : `<span class="online-avatar-initial">${escHtml(Array.from(String(pl.name || 'م'))[0] || 'م')}</span>`;
+    return `
+      <div class="online-row">
+        <span class="online-avatar">${avatar}</span>
+        <div class="friend-info">
+          <strong>${escHtml(pl.name || 'مبارز')}</strong>
+          <code dir="ltr">${escHtml(pl.id)}</code>
+        </div>
+        <span class="friend-score">${faNum(Math.round(pl.bestScore || 0))}<small>امتیاز</small></span>
+      </div>`;
+  }).join('');
+}
+
+function resizeImageFile(file, size) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('read failed'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('image failed'));
+      img.onload = () => {
+        try {
+          const canvas = document.createElement('canvas');
+          canvas.width = size;
+          canvas.height = size;
+          const ctx = canvas.getContext('2d');
+          const scale = Math.max(size / img.width, size / img.height);
+          const w = img.width * scale;
+          const h = img.height * scale;
+          const x = (size - w) / 2;
+          const y = (size - h) / 2;
+          ctx.drawImage(img, x, y, w, h);
+          resolve(canvas.toDataURL('image/jpeg', 0.78));
+        } catch (err) {
+          reject(err);
+        }
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
 }
 
 async function openProfile() {
@@ -717,6 +819,8 @@ async function openProfile() {
     if (!state.board.entries.length || Date.now() - state.board.updatedAt > 12000) {
       await refreshLeaderboard(true);
     }
+    try { state.onlinePlayers = await fetchOnlinePlayers(); } catch (err) { state.onlinePlayers = []; }
+    pingPlayer();
     renderProfile();
   } catch (err) { /* ignore */ }
 }
@@ -2325,8 +2429,9 @@ async function boot() {
 
   renderMenuBoard();
   refreshLeaderboard(true);
-  ensurePlayer().then((p) => { state.profile = p; renderAccount(); }).catch(() => {});
+  ensurePlayer().then((p) => { state.profile = p; renderAccount(); pingPlayer(); }).catch(() => {});
   renderAccount();
+  setInterval(() => { pingPlayer(); }, 30000);
 
   els.playBtn.disabled = false;
   state.lastFrame = performance.now();
