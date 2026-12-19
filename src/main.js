@@ -61,7 +61,7 @@ const IDS = [
   'accountPasswordForm', 'accountPasswordInput', 'accountCurrentPasswordInput', 'accountPasswordSaveBtn',
   'accountRecoverForm', 'recoverIdInput', 'recoverPasswordInput', 'recoverBtn',
   'accountPanel', 'accountKind', 'accountName', 'playerIdText', 'copyPlayerIdBtn', 'guestLoginBtn',
-  'friendsBtn', 'accountCoins', 'shopBtn', 'viewToggle',
+  'friendsBtn', 'accountCoins', 'shopBtn', 'chatBtn', 'viewToggle',
 ];
 const els = {};
 for (const id of IDS) els[id] = document.getElementById(id);
@@ -1795,6 +1795,7 @@ function setupMenuUI() {
   els.friendsBtn.addEventListener('click', openFriends);
   if (els.profileBtn) els.profileBtn.addEventListener('click', openProfile);
   if (els.shopBtn) els.shopBtn.addEventListener('click', openShop);
+  if (els.chatBtn) els.chatBtn.addEventListener('click', openChat);
   els.guestLoginBtn.addEventListener('click', handleGuestLoginClick);
   els.copyPlayerIdBtn.addEventListener('click', copyPlayerId);
   els.friendsCopyIdBtn.addEventListener('click', copyPlayerId);
