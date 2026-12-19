@@ -53,6 +53,7 @@ const IDS = [
   'missionsCloseBtn', 'missionsOverlayList', 'missionCrates', 'missionCratesOverlay', 'endMissions',
   'shopOverlay', 'shopCloseBtn', 'shopCoins', 'shopList',
   'missionsQuickBtn', 'friendsOverlay', 'friendsCloseBtn', 'friendsMyId', 'friendsCopyIdBtn',
+  'profileOverlay', 'profileCloseBtn', 'profileBody', 'profileBtn',
   'friendAddForm', 'friendIdInput', 'friendAddBtn', 'friendsList', 'friendsStatus', 'duelsList', 'duelsStatus', 'duelBar',
   'accountPasswordForm', 'accountPasswordInput', 'accountCurrentPasswordInput', 'accountPasswordSaveBtn',
   'accountRecoverForm', 'recoverIdInput', 'recoverPasswordInput', 'recoverBtn',
@@ -657,6 +658,69 @@ function openFriends() {
   }, 3500);
 }
 
+function renderProfile() {
+  if (!els.profileBody) return;
+  const p = state.profile || getProfile();
+  const isGoogle = p.authType === 'google';
+  let rank = null;
+  const entries = (state.board && state.board.entries) || [];
+  const me = entries.find((e) => e.name === (p.name || ''));
+  if (me) rank = me.rank;
+  const friendsCount = (state.friends && Array.isArray(state.friends.list)) ? state.friends.list.length : 0;
+  const duelsCount = (state.duels && Array.isArray(state.duels.list)) ? state.duels.list.length : 0;
+  const equipped = p.equippedSkin ? ((getSkin(p.equippedSkin) && getSkin(p.equippedSkin).name) || p.equippedSkin) : 'پیش‌فرض';
+  const ownedCount = Array.isArray(p.ownedSkins) ? p.ownedSkins.length : 0;
+  const winRate = p.matches ? Math.round((p.wins || 0) / p.matches * 100) : 0;
+  els.profileBody.innerHTML = `
+    <div class="profile-head">
+      <div class="profile-avatar" aria-hidden="true">${escHtml(Array.from(String(p.name || 'م'))[0] || 'م')}</div>
+      <div class="profile-who">
+        <strong>${escHtml(p.name || 'مبارز')}</strong>
+        <span class="account-kind">${isGoogle ? 'حساب گوگل' : 'کاربر مهمان'}</span>
+        <code class="player-id" dir="ltr">${escHtml(p.playerId || '…')}</code>
+      </div>
+    </div>
+    <div class="profile-stats">
+      <div class="profile-stat"><span>سکه</span><strong>${faNum(p.coins || 0)}</strong></div>
+      <div class="profile-stat"><span>بهترین امتیاز</span><strong>${faNum(p.bestScore || 0)}</strong></div>
+      <div class="profile-stat"><span>نبردها</span><strong>${faNum(p.matches || 0)}</strong></div>
+      <div class="profile-stat"><span>بردها</span><strong>${faNum(p.wins || 0)}</strong></div>
+      <div class="profile-stat"><span>درصد برد</span><strong>${faNum(winRate)}٪</strong></div>
+      <div class="profile-stat"><span>حذف‌ها</span><strong>${faNum(p.kills || 0)}</strong></div>
+      <div class="profile-stat"><span>بستهٔ تدارکات</span><strong>${faNum(p.crates || 0)}</strong></div>
+      <div class="profile-stat"><span>رتبهٔ جهانی</span><strong>${rank ? faNum(rank) : '—'}</strong></div>
+      <div class="profile-stat"><span>دوستان</span><strong>${faNum(friendsCount)}</strong></div>
+      <div class="profile-stat"><span>دوئل‌ها</span><strong>${faNum(duelsCount)}</strong></div>
+      <div class="profile-stat"><span>اسکین‌های در اختیار</span><strong>${faNum(ownedCount)}</strong></div>
+      <div class="profile-stat"><span>اسکین فعال</span><strong>${escHtml(equipped)}</strong></div>
+    </div>
+    <div class="profile-actions">
+      <button id="profileCopyIdBtn" class="btn btn-small btn-ghost" type="button">کپی شناسه</button>
+    </div>`;
+  const btn = document.getElementById('profileCopyIdBtn');
+  if (btn) btn.addEventListener('click', copyPlayerId);
+}
+
+async function openProfile() {
+  if (state.duelsTimer) { clearInterval(state.duelsTimer); state.duelsTimer = null; }
+  hideAllOverlays();
+  state.overlay = 'profile';
+  resetInputs();
+  if (els.profileOverlay) els.profileOverlay.classList.remove('hidden');
+  renderProfile();
+  try {
+    state.profile = await ensurePlayer();
+    renderAccount();
+    renderProfile();
+    try { state.friends.list = await fetchFriends(); } catch (err) { /* ignore */ }
+    try { state.duels.list = await fetchDuels(); } catch (err) { /* ignore */ }
+    if (!state.board.entries.length || Date.now() - state.board.updatedAt > 12000) {
+      await refreshLeaderboard(true);
+    }
+    renderProfile();
+  } catch (err) { /* ignore */ }
+}
+
 async function copyPlayerId() {
   const id = state.profile && state.profile.playerId;
   if (!id) return;
@@ -707,6 +771,7 @@ function hideAllOverlays() {
   els.guideOverlay.classList.add('hidden');
   els.missionsOverlay.classList.add('hidden');
   els.friendsOverlay.classList.add('hidden');
+  if (els.profileOverlay) els.profileOverlay.classList.add('hidden');
   if (els.shopOverlay) els.shopOverlay.classList.add('hidden');
   els.leaderboardOverlay.style.zIndex = '';
 }
@@ -1578,6 +1643,7 @@ function setupMenuUI() {
   els.menuLeaderboardBtn.addEventListener('click', () => openLeaderboard('menu'));
   els.sideBoardBtn.addEventListener('click', () => openLeaderboard('menu'));
   els.friendsBtn.addEventListener('click', openFriends);
+  if (els.profileBtn) els.profileBtn.addEventListener('click', openProfile);
   if (els.shopBtn) els.shopBtn.addEventListener('click', openShop);
   els.guestLoginBtn.addEventListener('click', handleGuestLoginClick);
   els.copyPlayerIdBtn.addEventListener('click', copyPlayerId);
@@ -1739,6 +1805,7 @@ function setupMenuUI() {
     await playDuel(id);
   });
   els.friendsCloseBtn.addEventListener('click', closeOverlay);
+  if (els.profileCloseBtn) els.profileCloseBtn.addEventListener('click', closeOverlay);
   els.menuSoundBtn.addEventListener('click', toggleSound);
   els.gameSoundBtn.addEventListener('click', toggleSound);
   els.menuFullBtn.addEventListener('click', toggleFullscreen);
@@ -1753,6 +1820,7 @@ function setupMenuUI() {
       const nav = btn.dataset.nav;
       if (nav === 'leaderboard') openLeaderboard('menu');
       else if (nav === 'friends') openFriends();
+      else if (nav === 'profile') openProfile();
       else if (nav === 'guide') openGuide();
       else if (nav === 'missions') openMissions();
       else if (nav === 'shop') openShop();
@@ -1807,7 +1875,7 @@ function setupMenuUI() {
   els.plateBtn.addEventListener('click', () => { if (isGameInteractive()) state.game.startHeal('plate'); });
 
   // Clicking the dim area closes overlays (not the end screen).
-  for (const ov of [els.pauseOverlay, els.leaderboardOverlay, els.mapOverlay, els.guideOverlay, els.missionsOverlay, els.friendsOverlay]) {
+  for (const ov of [els.pauseOverlay, els.leaderboardOverlay, els.mapOverlay, els.guideOverlay, els.missionsOverlay, els.friendsOverlay, els.profileOverlay]) {
     ov.addEventListener('pointerdown', (e) => {
       if (e.target === ov) closeOverlay();
     });

@@ -34,6 +34,7 @@
           <button class="nav-link active" data-nav="play" type="button">میدان نبرد</button>
           <button class="nav-link" data-nav="leaderboard" type="button">لیدربورد</button>
           <button class="nav-link" data-nav="friends" type="button">دوستان</button>
+          <button class="nav-link" data-nav="profile" type="button">پروفایل</button>
           <button class="nav-link" data-nav="missions" type="button">ماموریت‌های روزانه</button>
           <button class="nav-link" data-nav="shop" type="button">فروشگاه</button>
           <button class="nav-link" data-nav="guide" type="button">راهنمای عملیات</button>
@@ -101,6 +102,7 @@
               </div>
               <div class="account-coins"><span class="kicker">سکه</span><strong id="accountCoins">۰</strong></div>
               <div class="account-actions">
+                <button id="profileBtn" class="btn btn-small btn-ghost" type="button">پروفایل</button>
                 <button id="friendsBtn" class="btn btn-small btn-ghost" type="button">دوستان</button>
                 <button id="shopBtn" class="btn btn-small btn-ghost" type="button">فروشگاه</button>
                 <button id="guestLoginBtn" class="btn btn-small btn-ghost" type="button">ورود مهمان</button>
@@ -388,6 +390,19 @@
         </div>
         <div id="friendsList" class="friends-list" aria-live="polite"></div>
         <div class="board-foot"><span id="friendsStatus">در حال بارگذاری…</span></div>
+      </div>
+    </div>
+
+    <div id="profileOverlay" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="profileTitle">
+      <div class="overlay-card profile-card">
+        <div class="overlay-head">
+          <div><span class="kicker">حساب بازیکن</span><h2 id="profileTitle">پروفایل</h2></div>
+          <button class="overlay-close" id="profileCloseBtn" type="button" aria-label="بستن">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+          </button>
+        </div>
+        <p class="overlay-desc">آمار و اطلاعات حساب تو در یک نگاه.</p>
+        <div id="profileBody" class="profile-body" aria-live="polite"></div>
       </div>
     </div>
 
