@@ -1231,3 +1231,20 @@ body.touch .pickup-key { display: none; }
 
 .coin-event-status { margin: 6px 0 2px; padding: 6px 8px; border-radius: 8px; background: rgba(255,200,80,.12); color: #ffd98a; font-size: 12px; text-align: center; }
 .coin-event-status.hidden { display: none; }
+
+/* ==========================================================================
+   UI polish pass
+   ========================================================================== */
+.panel, .overlay-card, .deploy-box, .menu-links, .mode-btn, .icon-btn {
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease, background 0.18s ease;
+}
+.panel:hover, .overlay-card:hover { box-shadow: 0 24px 60px rgba(0, 0, 0, 0.42); }
+.icon-btn:hover { transform: translateY(-1px); box-shadow: 0 10px 24px rgba(0, 0, 0, 0.28); }
+.btn-ghost:hover, .mode-btn:hover { transform: translateY(-1px); }
+img, .brand-mark, .skin-thumb {
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.32);
+}
+img:hover { transform: scale(1.01); transition: transform 0.2s ease; }
+.overlay { backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.overlay-card { box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55); border-color: var(--line-strong); }
