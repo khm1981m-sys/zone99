@@ -1173,12 +1173,17 @@ body.touch .pickup-key { display: none; }
   .duel-bar { top: 74px; gap: 6px 10px; padding: 6px 10px; font-size: 11px; border-radius: 14px; }
   .duel-bar-status { width: 100%; justify-content: center; }
 }
-.duel-mic { position: absolute; top: 132px; left: 50%; transform: translateX(-50%); z-index: 8; padding: 7px 14px; border-radius: 999px; border: 1px solid rgba(95, 230, 255, 0.5); background: rgba(8, 22, 26, 0.86); color: #e9f7fa; font-size: 12px; font-weight: 700; cursor: pointer; box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35); direction: rtl; }
+.duel-mic { position: absolute; top: 132px; left: 50%; transform: translateX(-50%); z-index: 8; display: inline-flex; align-items: center; gap: 7px; padding: 8px 16px; border-radius: 999px; border: 1px solid rgba(236, 240, 225, 0.16); background: linear-gradient(180deg, rgba(22, 36, 31, 0.72), rgba(10, 18, 15, 0.8)); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); color: rgba(242, 239, 228, 0.9); font-family: var(--font-fa); font-size: 12px; font-weight: 600; line-height: 1; cursor: pointer; pointer-events: auto; touch-action: manipulation; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.05); direction: rtl; transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.15s ease; }
 .duel-mic.hidden { display: none; }
-.duel-mic:hover { border-color: #5fe6ff; }
-.duel-mic.is-live { background: rgba(216, 255, 62, 0.16); border-color: #d8ff3e; color: #d8ff3e; }
+.duel-mic:hover { border-color: rgba(236, 240, 225, 0.3); color: #f2efe4; }
+.duel-mic:active { transform: translateX(-50%) scale(0.97); }
+.duel-mic-icon { width: 15px; height: 15px; flex: none; opacity: 0.8; }
+.duel-mic.is-live { background: linear-gradient(180deg, rgba(216, 255, 62, 0.16), rgba(216, 255, 62, 0.07)); border-color: rgba(216, 255, 62, 0.42); color: #e6ff8a; }
+.duel-mic.is-live .duel-mic-icon { opacity: 1; }
+.duel-mic.is-error { border-color: rgba(255, 176, 46, 0.38); color: #ffd38a; }
 @media (max-width: 760px) {
-  .duel-mic { top: 118px; font-size: 11px; padding: 6px 12px; }
+  .duel-mic { top: 118px; font-size: 11px; padding: 7px 13px; gap: 6px; }
+  .duel-mic-icon { width: 13px; height: 13px; }
 }
 .duel-info { flex: 1 1 160px; min-width: 0; font-size: 12px; line-height: 1.8; color: var(--text); }
 .duel-info strong { color: #f2efe4; }

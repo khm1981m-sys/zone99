@@ -58,7 +58,7 @@ const IDS = [
   'missionsQuickBtn', 'friendsOverlay', 'friendsCloseBtn', 'friendsMyId', 'friendsCopyIdBtn',
   'profileOverlay', 'profileCloseBtn', 'profileBody', 'profileBtn',
   'chatOverlay', 'chatCloseBtn', 'chatMessages', 'chatInput', 'chatSendBtn',
-  'friendAddForm', 'friendIdInput', 'friendAddBtn', 'friendsList', 'friendsStatus', 'duelsList', 'duelsStatus', 'duelBar', 'duelMicBtn',
+  'friendAddForm', 'friendIdInput', 'friendAddBtn', 'friendsList', 'friendsStatus', 'duelsList', 'duelsStatus', 'duelBar', 'duelMicBtn', 'duelMicLabel',
   'accountPasswordForm', 'accountPasswordInput', 'accountCurrentPasswordInput', 'accountPasswordSaveBtn',
   'accountRecoverForm', 'recoverIdInput', 'recoverPasswordInput', 'recoverBtn',
   'accountPanel', 'accountKind', 'accountName', 'accountLevel', 'accountXpBar', 'accountXpText', 'playerIdText', 'copyPlayerIdBtn', 'guestLoginBtn',
@@ -629,23 +629,29 @@ function updateMicBtn(mode) {
   if (!state.duel) { btn.classList.add('hidden'); return; }
   btn.classList.remove('hidden');
   const labels = {
-    requesting: '🎤 در حال اتصال…', connecting: '🎤 در حال اتصال…', connected: '🎤 صحبت روشن — قطع',
-    denied: '🚫 دسترسی میکروفون داده نشد', unsupported: '🚫 میکروفون پشتیبانی نمی‌شود',
-    failed: '⚠️ اتصال صدا برقرار نشد', ended: '🎤 صحبت', off: '🎤 صحبت',
+    requesting: 'در حال اتصال…', connecting: 'در حال اتصال…', connected: 'صحبت روشن — قطع',
+    denied: 'دسترسی میکروفون داده نشد', unsupported: 'میکروفون پشتیبانی نمی‌شود',
+    failed: 'اتصال صدا برقرار نشد', ended: 'صحبت', off: 'صحبت',
   };
-  btn.textContent = labels[mode] || labels.off;
+  const label = labels[mode] || labels.off;
+  if (els.duelMicLabel) els.duelMicLabel.textContent = label;
+  else btn.textContent = label;
   btn.dataset.mode = mode || 'off';
+  btn.setAttribute('aria-pressed', mode === 'connected' ? 'true' : 'false');
   btn.classList.toggle('is-live', mode === 'connected' || mode === 'connecting' || mode === 'requesting');
+  btn.classList.toggle('is-error', mode === 'denied' || mode === 'unsupported' || mode === 'failed');
 }
 
 async function toggleDuelVoice() {
   const d = state.duel;
   if (!d) return;
   if (state.voice) {
-    try { state.voice.stop(true); } catch (err) {}
+    const mode = (els.duelMicBtn && els.duelMicBtn.dataset.mode) || '';
+    const live = mode === 'connecting' || mode === 'requesting' || mode === 'connected';
+    try { state.voice.stop(live); } catch (err) {}
     state.voice = null;
     updateMicBtn('off');
-    return;
+    if (live) return;
   }
   const voice = new DuelVoice(d.id, !!d.isCaller, (s) => updateMicBtn(s));
   state.voice = voice;

@@ -7,9 +7,12 @@ const ICE_SERVERS = [
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
   { urls: 'stun:stun.cloudflare.com:3478' },
+  { urls: 'turn:openrelay.metered.ca:80', username: 'openrelayproject', credential: 'openrelayproject' },
+  { urls: 'turn:openrelay.metered.ca:443', username: 'openrelayproject', credential: 'openrelayproject' },
+  { urls: 'turn:openrelay.metered.ca:443?transport=tcp', username: 'openrelayproject', credential: 'openrelayproject' },
 ];
 
-function waitForIce(pc, ms = 3000) {
+function waitForIce(pc, ms = 3500) {
   if (pc.iceGatheringState === 'complete') return Promise.resolve();
   return new Promise((resolve) => {
     let done = false;
@@ -58,16 +61,19 @@ export class DuelVoice {
     this.audio = new Audio();
     this.audio.autoplay = true;
     this.audio.setAttribute('playsinline', '');
+    this.audio.style.display = 'none';
+    try { document.body.appendChild(this.audio); } catch (err) {}
+    // Unlock playback while we still have the user's click.
+    try { const p = this.audio.play(); if (p && p.catch) p.catch(() => {}); } catch (err) {}
     pc.ontrack = (ev) => {
       const stream = (ev.streams && ev.streams[0]) || new MediaStream([ev.track]);
       this.audio.srcObject = stream;
-      const p = this.audio.play();
-      if (p && p.catch) p.catch(() => {});
+      try { const p = this.audio.play(); if (p && p.catch) p.catch(() => {}); } catch (err) {}
     };
     pc.onconnectionstatechange = () => {
       const st = pc.connectionState;
       if (st === 'connected') { this.connected = true; this.setState('connected'); }
-      else if (st === 'failed' || st === 'disconnected' || st === 'closed') {
+      else if (st === 'failed' || st === 'closed') {
         if (!this.stopped) this.setState('failed');
       }
     };
@@ -87,6 +93,9 @@ export class DuelVoice {
 
   async poll() {
     if (this.stopped || !this.pc) return;
+    if (this.audio && this.audio.srcObject && this.audio.paused) {
+      try { const p = this.audio.play(); if (p && p.catch) p.catch(() => {}); } catch (err) {}
+    }
     let d;
     try { d = await fetchDuelVoice(this.duelId); } catch (err) { return; }
     if (this.stopped || !this.pc) return;
@@ -120,7 +129,10 @@ export class DuelVoice {
     if (this.timer) { clearInterval(this.timer); this.timer = null; }
     try { if (this.stream) for (const t of this.stream.getTracks()) t.stop(); } catch (err) {}
     try { if (this.pc) this.pc.close(); } catch (err) {}
-    if (this.audio) { try { this.audio.srcObject = null; } catch (err) {} this.audio = null; }
+    if (this.audio) {
+      try { this.audio.pause(); this.audio.srcObject = null; this.audio.remove(); } catch (err) {}
+      this.audio = null;
+    }
     this.pc = null; this.stream = null;
     if (notify) { try { sendDuelVoice(this.duelId, { hangup: true }); } catch (err) {} }
     this.setState('off');
