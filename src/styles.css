@@ -1244,6 +1244,17 @@ body.touch .pickup-key { display: none; }
 
 .coin-event-status { margin: 6px 0 2px; padding: 6px 8px; border-radius: 8px; background: rgba(255,200,80,.12); color: #ffd98a; font-size: 12px; text-align: center; }
 .coin-event-status.hidden { display: none; }
+#serverToggleBtn { border-color: rgba(255, 140, 70, 0.4); color: #ffc28f; }
+
+/* Server off screen */
+.server-off { position: fixed; inset: 0; z-index: 4000; display: grid; place-items: center; padding: 24px; background: radial-gradient(circle at 50% 30%, rgba(255, 120, 60, 0.16), rgba(4, 9, 8, 0.96) 62%); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); text-align: center; }
+.server-off.hidden, .server-off .hidden { display: none !important; }
+.server-off-card { width: min(470px, 100%); padding: 34px 26px; border-radius: 22px; background: rgba(12, 22, 19, 0.92); border: 1px solid rgba(255, 140, 70, 0.35); box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6); display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.server-off-icon { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; color: #ffb36b; background: rgba(255, 140, 70, 0.14); border: 1px solid rgba(255, 140, 70, 0.4); }
+.server-off-icon svg { width: 30px; height: 30px; }
+.server-off-card h2 { margin: 4px 0 0; font-size: clamp(20px, 4.6vw, 26px); font-weight: 900; color: #f7f2e6; line-height: 1.7; }
+.server-off-sub { margin: 0; font-size: 13px; line-height: 1.9; color: var(--muted); }
+.server-off-actions { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin-top: 6px; }
 
 /* ==========================================================================
    UI polish pass

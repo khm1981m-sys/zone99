@@ -490,6 +490,7 @@
         <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
           <button id="coinEventSaveBtn" class="btn btn-primary" type="button">ذخیره و فعال‌سازی</button>
           <button id="coinEventCancelBtn" class="btn btn-ghost" type="button">لغو رویداد</button>
+          <button id="serverToggleBtn" class="btn btn-ghost" type="button" style="display:none;">خاموش کردن سرور</button>
         </div>
       </div>
     </div>
@@ -575,6 +576,20 @@
           <button id="playAgainBtn" class="btn btn-primary" type="button">پخش دوباره</button>
           <button id="endBoardBtn" class="btn btn-ghost" type="button">لیدربورد</button>
           <button id="endMenuBtn" class="btn btn-ghost" type="button">بازگشت به منو</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="serverOffScreen" class="server-off hidden" role="alertdialog" aria-modal="true" aria-labelledby="serverOffTitle">
+      <div class="server-off-card">
+        <div class="server-off-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v9"/><path d="M6.5 6.8a8 8 0 1 0 11 0"/></svg>
+        </div>
+        <h2 id="serverOffTitle">مهرسام گیمر سرور رو خاموش کرده</h2>
+        <p class="server-off-sub">بازی موقتاً از دسترس خارج است. کمی بعد دوباره سر بزن.</p>
+        <div class="server-off-actions">
+          <button id="serverOnBtn" class="btn btn-primary hidden" type="button">روشن کردن سرور</button>
+          <button id="serverEnterBtn" class="btn btn-ghost hidden" type="button">ورود به بازی</button>
         </div>
       </div>
     </div>

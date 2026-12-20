@@ -64,6 +64,7 @@ const IDS = [
   'accountPanel', 'accountKind', 'accountName', 'accountLevel', 'accountXpBar', 'accountXpText', 'playerIdText', 'copyPlayerIdBtn', 'guestLoginBtn',
   'friendsBtn', 'accountCoins', 'shopBtn', 'chatBtn', 'supportBtn', 'coinEventBtn', 'coinEventStatus', 'viewToggle',
   'coinEventOverlay', 'coinEventCloseBtn', 'coinEventKillsInput', 'coinEventCoinsInput', 'coinEventSaveBtn', 'coinEventCancelBtn', 'coinEventHud',
+  'serverToggleBtn', 'serverOffScreen', 'serverOnBtn', 'serverEnterBtn',
 ];
 const els = {};
 for (const id of IDS) els[id] = document.getElementById(id);
@@ -107,6 +108,7 @@ const state = {
   timers: { banner: 0, notice: 0, hit: 0, toast: 0 },
   end: { pending: null, timer: 0, shown: false, result: null },
   coinEvent: { progress: 0, awarded: false },
+  server: { dismissed: false },
   input: {
     keys: new Set(), mouseX: 0, mouseY: 0, mouseDown: false, rightDown: false, firePressed: false,
     moveVec: { x: 0, y: 0 }, aimVec: { x: 0, y: 0, active: false }, touchFire: false, touchAds: false,
@@ -1325,6 +1327,7 @@ async function openCoinEvent() {
   }
   if (els.coinEventSaveBtn) els.coinEventSaveBtn.style.display = isAdmin ? '' : 'none';
   if (els.coinEventCancelBtn) els.coinEventCancelBtn.style.display = isAdmin && ev.active ? '' : 'none';
+  applyServerStateUI();
 }
 
 function closeCoinEvent() {
@@ -1417,6 +1420,89 @@ function handleCoinEventKill() {
   state.coinEvent.progress = (state.coinEvent.progress || 0) + 1;
   if (state.game) updateCoinEventHud(state.game);
   awardCoinEventIfNeeded(state.game);
+}
+
+// ---------------------------------------------------------------------------
+// Server on/off switch (owner only)
+// ---------------------------------------------------------------------------
+const SERVER_STATE_KEY = 'zone99.serverState.v1';
+let serverOff = false;
+try { serverOff = localStorage.getItem(SERVER_STATE_KEY) === '1'; } catch (e) { /* ignore */ }
+
+function isServerOwner() {
+  return isAdminPlayer((state.profile || getProfile()).playerId);
+}
+
+function applyServerStateUI() {
+  const admin = isServerOwner();
+  const off = serverOff;
+  const showOff = off && !(admin && state.server.dismissed);
+  if (els.serverOffScreen) els.serverOffScreen.classList.toggle('hidden', !showOff);
+  if (els.serverOnBtn) els.serverOnBtn.classList.toggle('hidden', !(off && admin));
+  if (els.serverEnterBtn) els.serverEnterBtn.classList.toggle('hidden', !(off && admin));
+  if (els.serverToggleBtn) {
+    els.serverToggleBtn.style.display = admin ? '' : 'none';
+    els.serverToggleBtn.textContent = off ? 'روشن کردن سرور' : 'خاموش کردن سرور';
+  }
+  if (off && state.screen === 'game' && state.game) exitToMenu();
+}
+
+function setServerOff(off) {
+  const next = !!off;
+  if (serverOff !== next) {
+    state.server.dismissed = false;
+    if (next) {
+      hideAllOverlays();
+      state.overlay = null;
+    }
+  }
+  serverOff = next;
+  try { localStorage.setItem(SERVER_STATE_KEY, serverOff ? '1' : '0'); } catch (e) { /* ignore */ }
+  applyServerStateUI();
+}
+
+async function fetchServerState() {
+  try {
+    const res = await apiFetch('server-state', { headers: { Accept: 'application/json' } }, 5000);
+    if (res.ok && res.data && res.data.state) setServerOff(!!res.data.state.off);
+  } catch (e) { /* offline: keep the last known state */ }
+}
+
+async function setServerOffAsOwner(off) {
+  if (!isServerOwner()) return;
+  const p = await ensurePlayer();
+  if (!p || !p.authToken) { showToast('برای این کار باید با حساب مدیر وارد شوی'); return; }
+  if (els.serverOnBtn) els.serverOnBtn.disabled = true;
+  if (els.serverToggleBtn) els.serverToggleBtn.disabled = true;
+  try {
+    const res = await apiFetch('server-state', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: `Bearer ${p.authToken}` },
+      body: JSON.stringify({ off: !!off }),
+    }, 6000);
+    if (!res.ok || !res.data || !res.data.state) {
+      const code = res.data && res.data.error;
+      showToast(code === 'forbidden' ? 'فقط صاحب سرور می‌تواند این کار را بکند' : 'تغییر وضعیت سرور ناموفق بود');
+      return;
+    }
+    setServerOff(!!res.data.state.off);
+    if (!res.data.state.off) {
+      refreshLeaderboard(true);
+      fetchCoinEventConfig();
+    }
+    showToast(res.data.state.off ? 'سرور خاموش شد' : 'سرور روشن شد');
+  } catch (err) {
+    showToast('تغییر وضعیت سرور ناموفق بود');
+  } finally {
+    if (els.serverOnBtn) els.serverOnBtn.disabled = false;
+    if (els.serverToggleBtn) els.serverToggleBtn.disabled = false;
+  }
+}
+
+function enterGameAsOwner() {
+  if (!isServerOwner()) return;
+  state.server.dismissed = true;
+  applyServerStateUI();
 }
 
 // ---------------------------------------------------------------------------
@@ -2042,6 +2128,9 @@ function setupMenuUI() {
   if (els.coinEventCloseBtn) els.coinEventCloseBtn.addEventListener('click', closeCoinEvent);
   if (els.coinEventSaveBtn) els.coinEventSaveBtn.addEventListener('click', saveCoinEvent);
   if (els.coinEventCancelBtn) els.coinEventCancelBtn.addEventListener('click', cancelCoinEvent);
+  if (els.serverToggleBtn) els.serverToggleBtn.addEventListener('click', () => setServerOffAsOwner(!serverOff));
+  if (els.serverOnBtn) els.serverOnBtn.addEventListener('click', () => setServerOffAsOwner(false));
+  if (els.serverEnterBtn) els.serverEnterBtn.addEventListener('click', enterGameAsOwner);
   els.guestLoginBtn.addEventListener('click', handleGuestLoginClick);
   els.copyPlayerIdBtn.addEventListener('click', copyPlayerId);
   els.friendsCopyIdBtn.addEventListener('click', copyPlayerId);
@@ -2316,6 +2405,7 @@ function hideEndScreen() {
 
 function startGame() {
   if (!state.world || !state.renderer) return;
+  if (serverOff && !isServerOwner()) { showToast('سرور خاموش است'); return; }
   state.audio.unlock();
   const name = sanitizeName(els.playerNameInput.value, state.profile.name);
   state.profile = saveProfile({ name });
@@ -2740,10 +2830,13 @@ async function boot() {
 
   renderMenuBoard();
   refreshLeaderboard(true);
-  ensurePlayer().then((p) => { state.profile = p; renderAccount(); pingPlayer(); fetchCoinEventConfig(); }).catch(() => {});
+  ensurePlayer().then((p) => { state.profile = p; renderAccount(); applyServerStateUI(); pingPlayer(); fetchCoinEventConfig(); }).catch(() => {});
   renderAccount();
+  applyServerStateUI();
   fetchCoinEventConfig();
+  fetchServerState();
   setInterval(() => { pingPlayer(); fetchCoinEventConfig(); }, 30000);
+  setInterval(fetchServerState, 6000);
 
   els.playBtn.disabled = false;
   state.lastFrame = performance.now();

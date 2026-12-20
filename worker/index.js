@@ -985,6 +985,35 @@ async function handleSetCoinEvent(request, env, me) {
   return json({ ok: true, event: { ...ev, updatedAt: now } });
 }
 
+const SERVER_STATE_KEY = 'server_state';
+
+async function readServerState(env) {
+  await ensureSchema(env);
+  const row = await env.DB.prepare('SELECT value, updated_at FROM game_settings WHERE key = ?1').bind(SERVER_STATE_KEY).first();
+  if (!row) return { off: false, updatedAt: 0 };
+  let data = {};
+  try { data = JSON.parse(row.value || '{}'); } catch (err) { data = {}; }
+  return { off: !!data.off, updatedAt: Number(row.updated_at) || 0 };
+}
+
+async function handleGetServerState(env) {
+  const st = await readServerState(env);
+  return json({ ok: true, state: st });
+}
+
+async function handleSetServerState(request, env, me) {
+  if (!isAdminPlayer(me, env)) return json({ error: 'forbidden', message: 'Only the server owner can change this' }, 403);
+  const parsed = await readJsonBody(request);
+  if (parsed.error) return parsed.error;
+  const off = !!(parsed.body && parsed.body.off === true);
+  const now = Date.now();
+  await ensureSchema(env);
+  await env.DB.prepare(
+    'INSERT INTO game_settings (key, value, updated_at) VALUES (?1, ?2, ?3) ON CONFLICT(key) DO UPDATE SET value = ?2, updated_at = ?3'
+  ).bind(SERVER_STATE_KEY, JSON.stringify({ off }), now).run();
+  return json({ ok: true, state: { off, updatedAt: now } });
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -1110,6 +1139,15 @@ export default {
           const auth = await requirePlayer(request, env);
           if (auth.error) return auth.error;
           return await handleSetCoinEvent(request, env, auth);
+        }
+        return json({ error: 'method_not_allowed' }, 405, { Allow: 'GET, POST' });
+      }
+      if (url.pathname === '/api/server-state') {
+        if (request.method === 'GET') return await handleGetServerState(env);
+        if (request.method === 'POST') {
+          const auth = await requirePlayer(request, env);
+          if (auth.error) return auth.error;
+          return await handleSetServerState(request, env, auth);
         }
         return json({ error: 'method_not_allowed' }, 405, { Allow: 'GET, POST' });
       }
