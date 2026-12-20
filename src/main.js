@@ -13,7 +13,7 @@ import {
 } from './config.js';
 import { getDailyMissions, recordMissionProgress, claimMission } from './missions.js';
 import { SKINS, getSkin, isOwned } from './shop.js';
-import { apiFetch, getApiBase, setApiBase } from './api.js';
+import { apiFetch } from './api.js';
 import { faNum, formatTime, formatClockShort, faPercent, clamp } from './utils.js';
 import { weaponIconSVG } from './art.js';
 import {
@@ -46,7 +46,7 @@ const IDS = [
   'touchMedCount', 'touchPlate', 'touchPlateCount', 'touchPickup', 'touchReload', 'touchSwitch',
   'gameSoundBtn', 'pauseBtn', 'pauseOverlay', 'pauseCloseBtn', 'pauseAlive', 'pauseKills',
   'pauseTime', 'resumeBtn', 'restartBtn', 'exitToMenuBtn', 'leaderboardOverlay', 'boardCloseBtn',
-  'boardFullList', 'boardOverlayStatus', 'boardRefreshBtn', 'boardServerBtn', 'mapOverlay', 'mapCloseBtn',
+  'boardFullList', 'boardOverlayStatus', 'boardRefreshBtn', 'mapOverlay', 'mapCloseBtn',
   'tacticalCanvas', 'guideOverlay', 'guideCloseBtn', 'endScreen', 'endCard', 'endKicker',
   'endTitle', 'endSub', 'endScore', 'endRank', 'endKills', 'endDamage', 'endSurvived',
   'endAccuracy', 'endBreakdown', 'endSubmit', 'endSubmitText', 'playAgainBtn', 'endBoardBtn',
@@ -2217,13 +2217,6 @@ function setupMenuUI() {
   els.exitToMenuBtn.addEventListener('click', exitToMenu);
   els.boardCloseBtn.addEventListener('click', closeOverlay);
   els.boardRefreshBtn.addEventListener('click', () => refreshLeaderboard(true, state.board.period || 'daily'));
-  if (els.boardServerBtn) els.boardServerBtn.addEventListener('click', () => {
-    const cur = getApiBase();
-    const url = prompt('نشانی سرور لیدربورد (خالی = پیش‌فرض):', cur);
-    if (url === null) return;
-    setApiBase(url.trim());
-    refreshLeaderboard(true, state.board.period || 'daily');
-  });
   document.querySelectorAll('.board-period').forEach((btn) => {
     btn.addEventListener('click', () => {
       const period = btn.dataset.period;

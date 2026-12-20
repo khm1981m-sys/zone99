@@ -758,6 +758,7 @@ body.touch .pickup-key { display: none; }
 .board-full .b-score small { display: inline; margin-right: 3px; }
 .board-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 11.5px; color: var(--muted); }
 .board-foot .offline { color: #ffd38a; }
+.board-vpn-note { color: #ffd38a; font-weight: 600; }
 .board-skeleton { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; }
 .board-skeleton .sk-row { display: grid; grid-template-columns: 50px 1fr 54px 86px 88px 92px; gap: 8px; align-items: center; height: 42px; }
 .sk-bar { height: 10px; border-radius: 99px; background: linear-gradient(90deg, rgba(236, 240, 225, 0.05), rgba(236, 240, 225, 0.12), rgba(236, 240, 225, 0.05)); background-size: 200% 100%; animation: shimmer 1.3s linear infinite; }
