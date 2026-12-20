@@ -63,7 +63,7 @@ const IDS = [
   'accountRecoverForm', 'recoverIdInput', 'recoverPasswordInput', 'recoverBtn',
   'accountPanel', 'accountKind', 'accountName', 'accountLevel', 'accountXpBar', 'accountXpText', 'playerIdText', 'copyPlayerIdBtn', 'guestLoginBtn',
   'friendsBtn', 'accountCoins', 'shopBtn', 'chatBtn', 'supportBtn', 'coinEventBtn', 'coinEventStatus', 'viewToggle',
-  'coinEventOverlay', 'coinEventCloseBtn', 'coinEventKillsInput', 'coinEventCoinsInput', 'coinEventSaveBtn', 'coinEventHud',
+  'coinEventOverlay', 'coinEventCloseBtn', 'coinEventKillsInput', 'coinEventCoinsInput', 'coinEventSaveBtn', 'coinEventCancelBtn', 'coinEventHud',
 ];
 const els = {};
 for (const id of IDS) els[id] = document.getElementById(id);
@@ -1324,6 +1324,7 @@ async function openCoinEvent() {
     els.coinEventCoinsInput.disabled = !isAdmin;
   }
   if (els.coinEventSaveBtn) els.coinEventSaveBtn.style.display = isAdmin ? '' : 'none';
+  if (els.coinEventCancelBtn) els.coinEventCancelBtn.style.display = isAdmin && ev.active ? '' : 'none';
 }
 
 function closeCoinEvent() {
@@ -1347,10 +1348,33 @@ async function saveCoinEvent() {
     if (!res.ok || !res.data || !res.data.event) throw new Error((res.data && res.data.error) || 'failed');
     setCoinEventConfig(res.data.event);
     closeCoinEvent();
+    updateCoinEventStatus();
     showToast(`رویداد سکه فعال شد: ${faNum(req)} کشتن = ${faNum(rew)} سکه`);
     if (state.game) updateCoinEventHud(state.game);
   } catch (err) {
     showToast('فعال‌سازی رویداد ناموفق بود');
+  }
+}
+
+async function cancelCoinEvent() {
+  if (!isAdminPlayer((state.profile || getProfile()).playerId)) return;
+  const p = await ensurePlayer();
+  if (!p || !p.authToken) { showToast('برای لغو باید وارد حساب شوید'); return; }
+  const ev = getCoinEvent();
+  try {
+    const res = await apiFetch('coin-event', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: `Bearer ${p.authToken}` },
+      body: JSON.stringify({ required: ev.required, reward: ev.reward, active: false }),
+    }, 6000);
+    if (!res.ok || !res.data || !res.data.event) throw new Error((res.data && res.data.error) || 'failed');
+    setCoinEventConfig(res.data.event);
+    closeCoinEvent();
+    updateCoinEventStatus();
+    showToast('رویداد سکه لغو شد');
+    if (state.game) updateCoinEventHud(state.game);
+  } catch (err) {
+    showToast('لغو رویداد ناموفق بود');
   }
 }
 
@@ -2017,6 +2041,7 @@ function setupMenuUI() {
   if (els.coinEventBtn) els.coinEventBtn.addEventListener('click', openCoinEvent);
   if (els.coinEventCloseBtn) els.coinEventCloseBtn.addEventListener('click', closeCoinEvent);
   if (els.coinEventSaveBtn) els.coinEventSaveBtn.addEventListener('click', saveCoinEvent);
+  if (els.coinEventCancelBtn) els.coinEventCancelBtn.addEventListener('click', cancelCoinEvent);
   els.guestLoginBtn.addEventListener('click', handleGuestLoginClick);
   els.copyPlayerIdBtn.addEventListener('click', copyPlayerId);
   els.friendsCopyIdBtn.addEventListener('click', copyPlayerId);

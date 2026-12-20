@@ -487,7 +487,10 @@
           <label style="flex:1;min-width:120px;">تعداد کشتن لازم<br><input id="coinEventKillsInput" type="number" min="1" max="100" value="10" style="width:100%;padding:8px;border-radius:8px;border:1px solid #ccc;" /></label>
           <label style="flex:1;min-width:120px;">مقدار سکهٔ پاداش<br><input id="coinEventCoinsInput" type="number" min="0" max="100000" value="2000" style="width:100%;padding:8px;border-radius:8px;border:1px solid #ccc;" /></label>
         </div>
-        <button id="coinEventSaveBtn" class="btn btn-primary" type="button">ذخیره و فعال‌سازی</button>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+          <button id="coinEventSaveBtn" class="btn btn-primary" type="button">ذخیره و فعال‌سازی</button>
+          <button id="coinEventCancelBtn" class="btn btn-ghost" type="button">لغو رویداد</button>
+        </div>
       </div>
     </div>
 
