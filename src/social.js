@@ -41,25 +41,47 @@ function authHeaders(token, extra = {}) {
  * Registers a guest account on the server when possible; works offline too
  * (the local identity is kept and sent to the server on a later attempt).
  */
-export async function ensurePlayer() {
+const VERIFIED_KEY = 'zone99.authVerified.v1';
+
+function verifiedThisSession() {
+  try { return sessionStorage.getItem(VERIFIED_KEY) === '1'; } catch (err) { return false; }
+}
+
+function markVerified(ok) {
+  try {
+    if (ok) sessionStorage.setItem(VERIFIED_KEY, '1');
+    else sessionStorage.removeItem(VERIFIED_KEY);
+  } catch (err) { /* storage disabled */ }
+}
+
+export async function ensurePlayer(force = false) {
   let p = getProfile();
   if (!p.playerId) p = saveProfile({ playerId: generatePlayerId() });
   if (!p.authToken) p = saveProfile({ authToken: generateToken() });
-  if (p.authType === 'google' || p.synced) return p;
-  for (let attempt = 0; attempt < 2; attempt++) {
+  if (p.authType === 'google') return p;
+  // A saved "synced" flag can be stale (for example after a server reset), so
+  // check the guest session with the server once per page load.
+  if (p.synced && !force && verifiedThisSession()) return p;
+  for (let attempt = 0; attempt < 3; attempt++) {
     try {
       const res = await apiFetch('players/guest', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({ id: p.playerId, name: p.name, token: p.authToken }),
-      }, 5500);
+      }, 7500);
       if (res.ok && res.data && res.data.player) {
         const pl = res.data.player;
+        markVerified(true);
         return saveProfile({ playerId: pl.id, name: p.name, authType: 'guest', synced: true, avatar: pl.avatar || p.avatar || '' });
       }
       if (res.status === 409) {
         // ID collision (very rare): pick a new one and try again.
         p = saveProfile({ playerId: generatePlayerId() });
+        continue;
+      }
+      if (res.status === 400) {
+        // The saved token is not accepted: make a fresh one and register again.
+        p = saveProfile({ authToken: generateToken(), synced: false });
         continue;
       }
       break;
@@ -93,9 +115,42 @@ export async function syncPlayerName(name) {
   } catch (err) { /* offline: the name syncs on the next change */ }
 }
 
+/**
+ * Authenticated request with one retry on network errors and a self-heal on
+ * 401 (a stale local token makes a fresh guest session and tries again).
+ */
+async function authedFetch(path, options = {}, ms = 8000) {
+  const send = async (token) => {
+    const headers = authHeaders(token, options.headers || {});
+    let lastErr = null;
+    for (let i = 0; i < 2; i++) {
+      try {
+        const res = await apiFetch(path, { ...options, headers }, ms);
+        if (res.status >= 500 && i === 0) {
+          await new Promise((resolve) => setTimeout(resolve, 500));
+          continue;
+        }
+        return res;
+      } catch (err) {
+        lastErr = err;
+        if (i === 0) await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+    }
+    throw lastErr;
+  };
+  let p = getProfile();
+  let res = await send(p.authToken);
+  if (res.status === 401) {
+    markVerified(false);
+    await ensurePlayer(true);
+    p = getProfile();
+    res = await send(p.authToken);
+  }
+  return res;
+}
+
 export async function fetchFriends() {
-  const p = getProfile();
-  const res = await apiFetch('friends', { headers: authHeaders(p.authToken) }, 6000);
+  const res = await authedFetch('friends', {}, 9000);
   if (!res.ok || !res.data) {
     const err = new Error((res.data && res.data.error) || `HTTP ${res.status}`);
     err.code = res.data && res.data.error;
@@ -111,12 +166,11 @@ export async function addFriend(rawId) {
     err.code = 'invalid_player_id';
     throw err;
   }
-  const p = getProfile();
-  const res = await apiFetch('friends', {
+  const res = await authedFetch('friends', {
     method: 'POST',
-    headers: authHeaders(p.authToken, { 'Content-Type': 'application/json' }),
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ friendId }),
-  }, 6000);
+  }, 8000);
   if (!res.ok || !res.data || !res.data.friend) {
     const code = (res.data && res.data.error) || `HTTP ${res.status}`;
     const err = new Error(code);
@@ -170,8 +224,7 @@ export async function recoverAccount(rawId, password) {
 }
 
 export async function fetchDuels() {
-  const p = getProfile();
-  const res = await apiFetch('duels', { headers: authHeaders(p.authToken) }, 6000);
+  const res = await authedFetch('duels', {}, 9000);
   if (!res.ok || !res.data) {
     const code = (res.data && res.data.error) || `HTTP ${res.status}`;
     const err = new Error(code);
@@ -188,12 +241,11 @@ export async function createDuel(rawFriendId) {
     err.code = 'invalid_player_id';
     throw err;
   }
-  const p = getProfile();
-  const res = await apiFetch('duels', {
+  const res = await authedFetch('duels', {
     method: 'POST',
-    headers: authHeaders(p.authToken, { 'Content-Type': 'application/json' }),
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ friendId }),
-  }, 6000);
+  }, 8000);
   if (!res.ok || !res.data || !res.data.duel) {
     const code = (res.data && res.data.error) || `HTTP ${res.status}`;
     const err = new Error(code);
@@ -204,11 +256,9 @@ export async function createDuel(rawFriendId) {
 }
 
 export async function acceptDuel(id) {
-  const p = getProfile();
-  const res = await apiFetch(`duels/${encodeURIComponent(id)}/accept`, {
+  const res = await authedFetch(`duels/${encodeURIComponent(id)}/accept`, {
     method: 'POST',
-    headers: authHeaders(p.authToken),
-  }, 6000);
+  }, 8000);
   if (!res.ok || !res.data || !res.data.duel) {
     const code = (res.data && res.data.error) || `HTTP ${res.status}`;
     const err = new Error(code);
@@ -297,11 +347,9 @@ export async function fetchDuelVoice(id) {
 export async function removeFriend(rawId) {
   const friendId = normalizePlayerId(rawId);
   if (!friendId) return false;
-  const p = getProfile();
-  const res = await apiFetch(`friends/${encodeURIComponent(friendId)}`, {
+  const res = await authedFetch(`friends/${encodeURIComponent(friendId)}`, {
     method: 'DELETE',
-    headers: authHeaders(p.authToken),
-  }, 6000);
+  }, 8000);
   return res.ok;
 }
 
