@@ -57,6 +57,7 @@ const IDS = [
   'shopOverlay', 'shopCloseBtn', 'shopCoins', 'shopList',
   'missionsQuickBtn', 'friendsOverlay', 'friendsCloseBtn', 'friendsMyId', 'friendsCopyIdBtn',
   'profileOverlay', 'profileCloseBtn', 'profileBody', 'profileBtn',
+  'playerCardOverlay', 'playerCardCloseBtn', 'playerCardBody',
   'chatOverlay', 'chatCloseBtn', 'chatMessages', 'chatInput', 'chatSendBtn',
   'friendAddForm', 'friendIdInput', 'friendAddBtn', 'friendsList', 'friendsStatus', 'duelsList', 'duelsStatus', 'duelBar', 'duelMicBtn', 'duelMicLabel',
   'accountPasswordForm', 'accountPasswordInput', 'accountCurrentPasswordInput', 'accountPasswordSaveBtn',
@@ -302,7 +303,83 @@ function createBoardRow(entry, { full = false, highlight = false } = {}) {
     row.appendChild(result);
   }
   row.append(coins, score);
+  if (!entry.isLocal) {
+    row.classList.add('clickable');
+    if (entry.playerId) row.dataset.playerId = entry.playerId;
+    row.setAttribute('role', 'button');
+    row.setAttribute('tabindex', '0');
+    row.setAttribute('title', 'مشاهدهٔ پروفایل و درخواست دوستی');
+    const open = () => openPlayerCard(entry, { full, highlight });
+    row.addEventListener('click', open);
+    row.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); }
+    });
+  }
   return row;
+}
+
+// Player profile card opened from the leaderboard: shows stats and a friend request button.
+function openPlayerCard(entry, opts = {}) {
+  const body = els.playerCardBody;
+  if (!body || !entry) return;
+  const me = state.profile || getProfile();
+  const isMe = !!entry.playerId && !!me.playerId && me.playerId === entry.playerId;
+  const friend = entry.playerId ? ((state.friends && state.friends.list) || []).find((f) => f.id === entry.playerId) : null;
+  const avatarHtml = entry.avatar
+    ? `<img class="profile-avatar-img" src="${escHtml(entry.avatar)}" alt="" />`
+    : `<span class="profile-avatar-initial">${escHtml(Array.from(String(entry.name || 'م'))[0] || 'م')}</span>`;
+  let action = '';
+  if (!entry.playerId) {
+    action = '<span class="player-card-note">این بازیکن هنوز به حساب بازیکن وصل نیست؛ درخواست دوستی برایش فعال نیست.</span>';
+  } else if (isMe) {
+    action = '<span class="player-card-note">این پروفایل خودت است</span>';
+  } else if (friend) {
+    action = '<span class="player-card-note">در فهرست دوستانت است</span>';
+  } else {
+    action = '<button id="playerCardFriendBtn" class="btn btn-primary" type="button">درخواست دوستی</button>';
+  }
+  body.innerHTML = `
+    <div class="profile-head">
+      <div class="profile-avatar" aria-hidden="true">${avatarHtml}</div>
+      <div class="profile-who">
+        <strong>${escHtml(entry.name || 'مبارز')}</strong>
+        <code class="player-id" dir="ltr">${escHtml(entry.playerId || 'بدون شناسه')}</code>
+      </div>
+    </div>
+    <div class="profile-stats">
+      <div class="profile-stat"><span>رتبه</span><strong>${entry.rank ? faNum(entry.rank) : '—'}</strong></div>
+      <div class="profile-stat"><span>امتیاز</span><strong>${faNum(entry.score || 0, true)}</strong></div>
+      <div class="profile-stat"><span>حذف</span><strong>${faNum(entry.kills || 0)}</strong></div>
+      <div class="profile-stat"><span>سکه</span><strong>${faNum(Math.max(0, Math.round(Number(entry.coins) || 0)), true)}</strong></div>
+      <div class="profile-stat"><span>جایگاه</span><strong>${entry.result === 'win' ? 'فاتح میدان' : `رتبهٔ ${faNum(entry.placement || 0)}`}</strong></div>
+    </div>
+    <div class="profile-actions player-card-actions">${action}</div>`;
+  const friendBtn = document.getElementById('playerCardFriendBtn');
+  if (friendBtn) {
+    friendBtn.addEventListener('click', async () => {
+      friendBtn.disabled = true;
+      friendBtn.textContent = 'در حال ارسال…';
+      try {
+        state.profile = await ensurePlayer();
+        renderAccount();
+        const added = await addFriend(entry.playerId);
+        if (!state.friends.list.some((f) => f.id === added.id)) state.friends.list.unshift(added);
+        state.friends.error = null;
+        renderFriends();
+        showToast(`${added.name || entry.name} به دوستانت اضافه شد`);
+        openPlayerCard(entry, opts);
+      } catch (err) {
+        friendBtn.disabled = false;
+        friendBtn.textContent = 'درخواست دوستی';
+        const code = err && err.code;
+        if (code === 'friend_not_found') showToast('بازیکنی با این شناسه پیدا نشد');
+        else if (code === 'cannot_add_self') showToast('نمی‌توانی خودت را اضافه کنی');
+        else if (code === 'friend_limit') showToast('فهرست دوستانت پر است');
+        else showToast('درخواست دوستی ناموفق بود؛ دوباره تلاش کن');
+      }
+    });
+  }
+  if (els.playerCardOverlay) els.playerCardOverlay.classList.remove('hidden');
 }
 
 function renderMenuBoard() {
@@ -985,6 +1062,7 @@ function hideAllOverlays() {
   els.missionsOverlay.classList.add('hidden');
   els.friendsOverlay.classList.add('hidden');
   if (els.profileOverlay) els.profileOverlay.classList.add('hidden');
+  if (els.playerCardOverlay) els.playerCardOverlay.classList.add('hidden');
   if (els.shopOverlay) els.shopOverlay.classList.add('hidden');
   if (els.chatOverlay) els.chatOverlay.classList.add('hidden');
   if (els.coinEventOverlay) els.coinEventOverlay.classList.add('hidden');
@@ -2292,6 +2370,9 @@ function setupMenuUI() {
   });
   els.friendsCloseBtn.addEventListener('click', closeOverlay);
   if (els.profileCloseBtn) els.profileCloseBtn.addEventListener('click', closeOverlay);
+  if (els.playerCardCloseBtn) els.playerCardCloseBtn.addEventListener('click', () => {
+    if (els.playerCardOverlay) els.playerCardOverlay.classList.add('hidden');
+  });
   if (els.chatCloseBtn) els.chatCloseBtn.addEventListener('click', closeOverlay);
   if (els.chatSendBtn) els.chatSendBtn.addEventListener('click', async () => {
     const input = els.chatInput;

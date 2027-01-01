@@ -745,7 +745,13 @@ body.touch .pickup-key { display: none; }
 .board-full .board-row { padding: 9px 12px; border-bottom: 1px solid rgba(236, 240, 225, 0.06); border-radius: 10px; min-height: 54px; }
 .board-full .board-row:last-child { border-bottom-color: transparent; }
 .board-full .board-row.me { background: rgba(216, 255, 62, 0.075); box-shadow: inset 0 0 0 1px rgba(216, 255, 62, 0.22); border-bottom-color: transparent; }
+.board-row.clickable { cursor: pointer; transition: background 0.15s ease; }
+.board-row.clickable:hover, .board-row.clickable:focus-visible { background: rgba(236, 240, 225, 0.06); outline: none; }
 .board-full .b-who { flex-direction: row; align-items: center; gap: 7px; }
+.player-card-card { width: min(460px, 100%); }
+.player-card-card .profile-body { display: flex; flex-direction: column; gap: 12px; margin-top: 14px; }
+.player-card-actions { justify-content: flex-start; }
+.player-card-note { color: var(--muted); font-size: 13px; }
 .board-full .b-who strong { font-size: 13.5px; }
 .you-tag { font-size: 9px; font-weight: 700; color: #0b130d; background: var(--lime); border-radius: 5px; padding: 1px 5px; flex: none; }
 .b-result { text-align: center; }

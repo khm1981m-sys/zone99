@@ -591,6 +591,7 @@ async function ensureSchema(env) {
 function rowToEntry(row, rank) {
   return {
     id: row.id,
+    playerId: row.player_id || '',
     rank,
     name: row.name,
     score: row.score,
@@ -638,8 +639,8 @@ async function handleGetLeaderboard(env, url) {
   const [list, count] = await Promise.all([
     // One row per player: keep only each player's best score in this period.
     env.DB.prepare(
-      `SELECT id, name, score, kills, placement, result, damage, survived, created_at, coins, avatar FROM (
-         SELECT s.id, COALESCE(p.name, s.name) AS name, s.score, s.kills, s.placement, s.result,
+      `SELECT id, player_id, name, score, kills, placement, result, damage, survived, created_at, coins, avatar FROM (
+         SELECT s.id, s.player_id AS player_id, COALESCE(p.name, s.name) AS name, s.score, s.kills, s.placement, s.result,
                 s.damage, s.survived, s.created_at, COALESCE(p.coins, 0) AS coins, p.avatar AS avatar,
                 ROW_NUMBER() OVER (
                   PARTITION BY s.player_id ORDER BY s.score DESC, s.kills DESC, s.created_at ASC
@@ -902,7 +903,7 @@ async function handlePostScore(request, env) {
 
   const row = {
     id: inserted && inserted.meta ? inserted.meta.last_row_id : null,
-    name, score, kills, placement, result, damage, survived, created_at: now, avatar: submitterAvatar,
+    name, score, kills, placement, result, damage, survived, created_at: now, avatar: submitterAvatar, player_id: playerIdToStore,
   };
   const rank = await computeRank(env, score, kills, now);
   const total = await env.DB.prepare('SELECT COUNT(DISTINCT player_id) AS n FROM scores WHERE player_id IS NOT NULL').first();

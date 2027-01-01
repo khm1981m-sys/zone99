@@ -214,7 +214,7 @@ export async function fetchLeaderboard(period = 'daily') {
     }
     if (!data || !Array.isArray(data.entries)) throw (lastErr || new Error('Bad payload'));
     const entries = data.entries.map((e, i) => ({
-      rank: e.rank || i + 1, name: sanitizeName(e.name || 'مبارز'), score: Math.round(e.score || 0),
+      rank: e.rank || i + 1, playerId: typeof e.playerId === 'string' ? e.playerId : '', name: sanitizeName(e.name || 'مبارز'), score: Math.round(e.score || 0),
       kills: Math.max(0, Math.round(e.kills || 0)), placement: Math.max(1, Math.round(e.placement || 21)),
       result: e.result === 'win' ? 'win' : 'eliminated', damage: Math.max(0, Math.round(e.damage || 0)),
       survived: Math.max(0, Math.round(e.survived || 0)), coins: Math.max(0, Math.round(Number(e.coins) || 0)),
